@@ -9,12 +9,13 @@ import {
 } from './commands/arpBridge';
 import { sendSelectionToActiveTerminal } from './commands/editorRefs';
 import { findHcBinary } from './hc/detector';
-import type { HcTerminal } from './hc/types';
+import type { HcTerminal, HerdrSpace } from './hc/types';
 import { HerdrHub } from './hub/herdrHub';
 import { SessionTransitionWatcher, type NotificationLevel } from './hub/sessionMonitor';
 import { TerminalManager } from './terminal/manager';
 import type { TerminalMode } from './terminal/types';
 import { SessionsTreeProvider } from './views/sessionsTreeProvider';
+import { SidebarWebviewProvider } from './views/sidebarWebviewProvider';
 import { HerdrStatusBar } from './views/statusBar';
 import { StatusTreeProvider } from './views/statusTreeProvider';
 import {
@@ -29,6 +30,28 @@ function getConfiguredSocketPath(): string {
 
 function getAutoStartConfig(): boolean {
   return vscode.workspace.getConfiguration('herdrBridge').get<boolean>('autoStartDaemon', true);
+}
+
+type SidebarViewMode = 'webview' | 'tree' | 'both';
+
+function getSidebarViewMode(): SidebarViewMode {
+  const raw = vscode.workspace
+    .getConfiguration('herdrBridge')
+    .get<string>('sidebarViewMode', 'webview');
+  return raw === 'tree' || raw === 'both' ? raw : 'webview';
+}
+
+function resolveSpaceFromArg(hub: HerdrHub, arg: unknown): HerdrSpace | undefined {
+  if (arg instanceof SpaceTreeItem) {
+    return arg.space;
+  }
+  if (arg && typeof arg === 'object' && 'space' in arg) {
+    return (arg as { space?: HerdrSpace }).space;
+  }
+  if (typeof arg === 'string' && arg) {
+    return hub.getSpaces().find((s) => s.id === arg);
+  }
+  return undefined;
 }
 
 function resolveTerminalIdArg(arg: unknown): string | undefined {
@@ -63,6 +86,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<HerdrB
   const statusProvider = new StatusTreeProvider(hub, terminalManager);
   const sessionsProvider = new SessionsTreeProvider(hub, (t) => arpResolver.resolveForTerminal(t));
   const terminalsProvider = new TerminalsTreeProvider(hub, (t) => arpResolver.resolveForTerminal(t));
+  const sidebarProvider = new SidebarWebviewProvider({
+    context,
+    hub,
+    terminals: terminalManager,
+    resolveArpSession: (t) => arpResolver.resolveForTerminal(t),
+  });
   const statusBar = new HerdrStatusBar(hub, terminalManager);
 
   const sessionsTreeView = vscode.window.createTreeView('herdrBridge.sessionsView', {
@@ -82,8 +111,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<HerdrB
   );
 
   const updateMonitoring = (): void => {
-    sessionsTreeView.badge = sessionsProvider.getBadge();
+    const badge = sessionsProvider.getBadge();
+    if (getSidebarViewMode() === 'tree') {
+      sessionsTreeView.badge = badge;
+      sidebarProvider.setBadge(undefined);
+    } else {
+      sidebarProvider.setBadge(badge);
+      sessionsTreeView.badge = undefined;
+    }
     watcher.process(hub.getTerminals());
+    sidebarProvider.scheduleRefresh();
   };
 
   context.subscriptions.push(
@@ -94,14 +131,19 @@ export async function activate(context: vscode.ExtensionContext): Promise<HerdrB
     sessionsProvider,
     sessionsTreeView,
     terminalsProvider,
+    sidebarProvider,
     statusBar,
+    vscode.window.registerWebviewViewProvider(SidebarWebviewProvider.viewId, sidebarProvider, {
+      webviewOptions: { retainContextWhenHidden: true },
+    }),
     hub.onDidChange(updateMonitoring),
     arpResolver.onDidChange(() => {
       sessionsProvider.refresh();
       terminalsProvider.refresh();
+      sidebarProvider.scheduleRefresh();
     }),
     vscode.extensions.onDidChange(() => {
-      void syncArpContext();
+      void syncArpContext().then(() => sidebarProvider.scheduleRefresh());
       void arpResolver.ensureConnected();
     }),
     vscode.window.registerTreeDataProvider('herdrBridge.statusView', statusProvider),
@@ -122,6 +164,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<HerdrB
       if (e.affectsConfiguration('herdrBridge.terminalMode')) {
         statusProvider.refresh();
         statusBar.update();
+        sidebarProvider.scheduleRefresh();
+      }
+      if (e.affectsConfiguration('herdrBridge.sidebarViewMode')) {
+        updateMonitoring();
       }
     })
   );
@@ -234,6 +280,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<HerdrB
         .update('terminalMode', picked.mode, vscode.ConfigurationTarget.Global);
       statusProvider.refresh();
       statusBar.update();
+      sidebarProvider.scheduleRefresh();
     }),
 
     vscode.commands.registerCommand('herdrBridge.newTerminal', async () => {
@@ -335,7 +382,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<HerdrB
     }),
 
     vscode.commands.registerCommand('herdrBridge.newTerminalInSpace', async (arg) => {
-      const space = arg instanceof SpaceTreeItem ? arg.space : undefined;
+      const space = resolveSpaceFromArg(hub, arg);
       const cwd =
         space?.folder || vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || process.env.HOME || '/';
       const cmdLine = await vscode.window.showInputBox({
@@ -374,7 +421,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<HerdrB
     }),
 
     vscode.commands.registerCommand('herdrBridge.renameSpace', async (arg) => {
-      if (!(arg instanceof SpaceTreeItem)) {
+      const space = resolveSpaceFromArg(hub, arg);
+      if (!space) {
         return;
       }
       if (!hub.herdrApp.isAvailable()) {
@@ -383,13 +431,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<HerdrB
       }
       const nextName = await vscode.window.showInputBox({
         prompt: 'New Space name (leave empty to derive from folder)',
-        value: arg.space.name,
+        value: space.name,
       });
       if (nextName === undefined) {
         return;
       }
       try {
-        await hub.herdrApp.renameSpace(arg.space.id, nextName.trim());
+        await hub.herdrApp.renameSpace(space.id, nextName.trim());
         await hub.refresh();
       } catch (err) {
         void vscode.window.showErrorMessage(
@@ -399,10 +447,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<HerdrB
     }),
 
     vscode.commands.registerCommand('herdrBridge.openSpaceFolder', async (arg) => {
-      if (!(arg instanceof SpaceTreeItem) || !arg.space.folder) {
+      const space = resolveSpaceFromArg(hub, arg);
+      if (!space?.folder) {
         return;
       }
-      await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(arg.space.folder), {
+      await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(space.folder), {
         forceNewWindow: true,
       });
     }),

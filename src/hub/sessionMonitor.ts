@@ -15,6 +15,7 @@ export interface SessionSummary {
 export interface AgentProgramInfo {
   label: string;
   isAgent: boolean;
+  iconKey?: string;
 }
 
 const KNOWN_AGENT_APPS = new Set([
@@ -37,6 +38,8 @@ const KNOWN_AGENT_APPS = new Set([
   'crush',
   'agy',
   'antigravity',
+  'prime',
+  'alma',
 ]);
 
 export function detectAgentProgram(term: HcTerminal): AgentProgramInfo {
@@ -52,22 +55,34 @@ export function detectAgentProgram(term: HcTerminal): AgentProgramInfo {
   const norm = raw.toLowerCase();
 
   if (norm.includes('claude')) {
-    return { label: 'Claude', isAgent: true };
+    return { label: 'Claude', isAgent: true, iconKey: 'claude' };
   }
   if (norm.includes('codex')) {
-    return { label: 'Codex', isAgent: true };
+    return { label: 'Codex', isAgent: true, iconKey: 'codex' };
   }
   if (norm === 'pi' || norm.startsWith('pi ')) {
-    return { label: 'Pi', isAgent: true };
+    return { label: 'Pi', isAgent: true, iconKey: 'pi' };
   }
   if (norm === 'omp') {
-    return { label: 'OMP', isAgent: true };
+    return { label: 'OMP', isAgent: true, iconKey: 'omp' };
   }
   if (norm === 'agy' || norm.includes('antigravity')) {
-    return { label: 'Antigravity', isAgent: true };
+    return { label: 'Antigravity', isAgent: true, iconKey: 'agy' };
   }
   if (norm.includes('opencode')) {
-    return { label: 'OpenCode', isAgent: true };
+    return { label: 'OpenCode', isAgent: true, iconKey: 'opencode' };
+  }
+  if (norm.includes('grok')) {
+    return { label: 'Grok', isAgent: true, iconKey: 'grok' };
+  }
+  if (norm.includes('cursor')) {
+    return { label: 'Cursor', isAgent: true, iconKey: 'cursor' };
+  }
+  if (norm.includes('prime')) {
+    return { label: 'Prime', isAgent: true, iconKey: 'prime' };
+  }
+  if (norm.includes('alma')) {
+    return { label: 'Alma', isAgent: true, iconKey: 'alma' };
   }
   if (norm.includes('gemini')) {
     return { label: 'Gemini', isAgent: true };

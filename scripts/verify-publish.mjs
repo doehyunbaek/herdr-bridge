@@ -46,8 +46,13 @@ const requiredEntries = [
   'extension/dist/extension.js',
   'extension/dist/webview/terminal.js',
   'extension/dist/webview/terminal.css',
+  'extension/media/sidebarPanel.html',
+  'extension/media/sidebarPanel.css',
+  'extension/media/sidebarPanel.js',
   'extension/resources/icon.png',
   'extension/resources/activity-icon.svg',
+  'extension/resources/agents/claude.svg',
+  'extension/resources/agents/dark/opencode.svg',
   'extension/LICENSE',
 ];
 for (const entry of requiredEntries) {

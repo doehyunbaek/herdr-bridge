@@ -18,7 +18,8 @@
     "Other"
   ],
   "activationEvents": [
-    "onStartupFinished"
+    "onStartupFinished",
+    "onView:herdrBridge.panel"
   ],
   "main": "./dist/extension.js",
   "scripts": {
@@ -27,6 +28,9 @@
     "typecheck": "tsc --noEmit && tsc -p tsconfig.webview.json --noEmit",
     "smoke:hc": "node scripts/smoke-hc.mjs",
     "package": "pnpm run build && node scripts/package-vsix.mjs",
+    "install:local": "pnpm run typecheck && pnpm run package && node scripts/install-local.mjs",
+    "install:local-vscode": "pnpm run typecheck && pnpm run package && node scripts/install-local.mjs --editors=code --require-all",
+    "install:local-antigravity": "pnpm run typecheck && pnpm run package && node scripts/install-local.mjs --editors=antigravity-ide --require-all",
     "publish:vscode": "node scripts/publish.mjs --target=vscode",
     "publish:openvsx": "node scripts/publish.mjs --target=openvsx",
     "publish:all": "node scripts/publish.mjs --target=all",
@@ -46,22 +50,47 @@
     "views": {
       "herdr-bridge": [
         {
+          "id": "herdrBridge.panel",
+          "name": "Herdr Bridge",
+          "type": "webview",
+          "icon": "resources/activity-icon.svg",
+          "when": "config.herdrBridge.sidebarViewMode != 'tree'"
+        },
+        {
           "id": "herdrBridge.statusView",
-          "name": "Connection"
+          "name": "Connection",
+          "when": "config.herdrBridge.sidebarViewMode != 'webview'"
         },
         {
           "id": "herdrBridge.sessionsView",
-          "name": "Sessions"
+          "name": "Sessions",
+          "when": "config.herdrBridge.sidebarViewMode != 'webview'"
         },
         {
           "id": "herdrBridge.terminalsView",
-          "name": "Spaces & Terminals"
+          "name": "Spaces & Terminals",
+          "when": "config.herdrBridge.sidebarViewMode != 'webview'"
         }
       ]
     },
     "configuration": {
       "title": "Herdr Bridge",
       "properties": {
+        "herdrBridge.sidebarViewMode": {
+          "type": "string",
+          "enum": [
+            "webview",
+            "tree",
+            "both"
+          ],
+          "enumDescriptions": [
+            "Unified WebviewView panel (tabs for Spaces & Sessions + collapsible Connection bar)",
+            "Legacy VS Code TreeViews (Connection, Sessions, Spaces & Terminals)",
+            "Show both the unified panel and legacy TreeViews"
+          ],
+          "default": "webview",
+          "description": "Sidebar presentation mode: webview (unified panel), tree (legacy tree views), or both."
+        },
         "herdrBridge.socketPath": {
           "type": "string",
           "default": "",
