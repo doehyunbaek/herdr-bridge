@@ -555,6 +555,12 @@ body.vscode-high-contrast-light .provider-icon-dark {
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32);
 }
 
+.context-submenu {
+  z-index: 1010;
+  min-width: 184px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.42);
+}
+
 .menu-item {
   appearance: none;
   border: none;
@@ -598,6 +604,12 @@ body.vscode-high-contrast-light .provider-icon-dark {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.menu-item-arrow {
+  flex: 0 0 auto;
+  opacity: 0.75;
+  font-size: 11px;
 }
 
 .menu-sep {

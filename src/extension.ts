@@ -12,6 +12,7 @@ import { findHcBinary } from './hc/detector';
 import type { HcTerminal, HerdrSpace } from './hc/types';
 import { HerdrHub } from './hub/herdrHub';
 import { SessionTransitionWatcher, type NotificationLevel } from './hub/sessionMonitor';
+import { SettingsPanelController } from './settings/settingsPanel';
 import { TerminalManager } from './terminal/manager';
 import type { TerminalMode } from './terminal/types';
 import { SessionsTreeProvider } from './views/sessionsTreeProvider';
@@ -93,6 +94,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<HerdrB
     resolveArpSession: (t) => arpResolver.resolveForTerminal(t),
   });
   const statusBar = new HerdrStatusBar(hub, terminalManager);
+  const settingsPanel = new SettingsPanelController({
+    context,
+    hub,
+    onDidSave: () => {
+      statusProvider.refresh();
+      statusBar.update();
+      sidebarProvider.scheduleRefresh();
+    },
+  });
 
   const sessionsTreeView = vscode.window.createTreeView('herdrBridge.sessionsView', {
     treeDataProvider: sessionsProvider,
@@ -132,11 +142,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<HerdrB
     sessionsTreeView,
     terminalsProvider,
     sidebarProvider,
+    settingsPanel,
     statusBar,
     vscode.window.registerWebviewViewProvider(SidebarWebviewProvider.viewId, sidebarProvider, {
       webviewOptions: { retainContextWhenHidden: true },
     }),
     hub.onDidChange(updateMonitoring),
+    hub.onDidChange(() => settingsPanel.postConnectionStatus()),
     arpResolver.onDidChange(() => {
       sessionsProvider.refresh();
       terminalsProvider.refresh();
@@ -153,6 +165,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<HerdrB
         await hubInitPromise?.catch(() => undefined);
         await terminalManager.reviveWebviewPanel(panel, state);
       },
+    }),
+    vscode.window.registerWebviewPanelSerializer(SettingsPanelController.viewType, {
+      async deserializeWebviewPanel(panel) {
+        await settingsPanel.restore(panel);
+      },
     })
   );
 
@@ -168,6 +185,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<HerdrB
       }
       if (e.affectsConfiguration('herdrBridge.sidebarViewMode')) {
         updateMonitoring();
+      }
+      if (
+        e.affectsConfiguration('herdrBridge.terminalMenu') ||
+        e.affectsConfiguration('herdrBridge.spaceMenu')
+      ) {
+        sidebarProvider.scheduleRefresh();
+      }
+      if (e.affectsConfiguration('herdrBridge')) {
+        void settingsPanel.refreshFromExternalConfigChange();
       }
     })
   );
@@ -506,6 +532,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<HerdrB
 
     vscode.commands.registerCommand('herdrBridge.sendSelectionToTerminal', () =>
       sendSelectionToActiveTerminal(hub, terminalManager)
+    ),
+    vscode.commands.registerCommand('herdrBridge.openSettings', () => settingsPanel.open()),
+    vscode.commands.registerCommand('herdrBridge.configureTerminalMenu', () =>
+      settingsPanel.open('terminalMenu')
+    ),
+    vscode.commands.registerCommand('herdrBridge.configureSpaceMenu', () =>
+      settingsPanel.open('spaceMenu')
     )
   );
 

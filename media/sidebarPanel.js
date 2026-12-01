@@ -6,6 +6,7 @@
   const treeRootEl = document.getElementById('tree-root');
   const connectionStripEl = document.getElementById('connection-strip');
   const contextMenuEl = document.getElementById('context-menu');
+  const contextSubmenuEl = document.getElementById('context-submenu');
   const hoverTooltipEl = document.getElementById('hover-tooltip');
 
   /** @type {Record<string, string | { light: string, dark: string }>} */
@@ -14,6 +15,7 @@
   let appState = null;
 
   let activeMenuAnchorEl = null;
+  let openSubmenuParentId = null;
   let tooltipTimer = null;
   let lastTooltipHiddenAt = 0;
 
@@ -176,6 +178,11 @@
     hideTooltip();
     contextMenuEl.classList.add('hidden');
     contextMenuEl.innerHTML = '';
+    if (contextSubmenuEl) {
+      contextSubmenuEl.classList.add('hidden');
+      contextSubmenuEl.innerHTML = '';
+    }
+    openSubmenuParentId = null;
     if (activeMenuAnchorEl) {
       activeMenuAnchorEl.classList.remove('menu-open');
       activeMenuAnchorEl = null;
@@ -199,27 +206,22 @@
     menuEl.style.top = `${top}px`;
   }
 
-  function showContextMenu(items, x, y, anchorRow) {
-    closeMenus();
-    if (!items || items.length === 0) {
-      return;
-    }
-    if (anchorRow) {
-      activeMenuAnchorEl = anchorRow;
-      anchorRow.classList.add('menu-open');
-    }
-    contextMenuEl.innerHTML = '';
+  function renderMenuItems(container, items, isSubmenu) {
+    container.innerHTML = '';
     for (const entry of items) {
       if (entry.separator) {
         const sep = document.createElement('div');
         sep.className = 'menu-sep';
-        contextMenuEl.appendChild(sep);
+        container.appendChild(sep);
         continue;
       }
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'menu-item';
       btn.setAttribute('role', 'menuitem');
+      if (entry.id) {
+        btn.dataset.menuId = entry.id;
+      }
 
       const iconWrap = document.createElement('span');
       iconWrap.className = 'menu-item-icon';
@@ -233,13 +235,71 @@
       labelEl.textContent = entry.label;
       btn.appendChild(labelEl);
 
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        closeMenus();
-        entry.onSelect();
-      });
-      contextMenuEl.appendChild(btn);
+      if (entry.children && entry.children.length > 0 && contextSubmenuEl) {
+        const arrow = document.createElement('span');
+        arrow.className = 'menu-item-arrow';
+        arrow.textContent = '▸';
+        btn.appendChild(arrow);
+        const openSub = () => {
+          openSubmenuParentId = entry.id || entry.label;
+          if (!isSubmenu) {
+            container
+              .querySelectorAll('.menu-item.active')
+              .forEach((el) => el.classList.remove('active'));
+            btn.classList.add('active');
+          }
+          renderMenuItems(contextSubmenuEl, entry.children, true);
+          const itemRect = btn.getBoundingClientRect();
+          contextSubmenuEl.classList.remove('hidden');
+          const subRect = contextSubmenuEl.getBoundingClientRect();
+          let subLeft = itemRect.right - 2;
+          if (subLeft + subRect.width > window.innerWidth - 4) {
+            subLeft = Math.max(4, itemRect.left - subRect.width + 2);
+          }
+          let subTop = itemRect.top;
+          if (subTop + subRect.height > window.innerHeight - 4) {
+            subTop = Math.max(4, window.innerHeight - subRect.height - 4);
+          }
+          contextSubmenuEl.style.left = `${subLeft}px`;
+          contextSubmenuEl.style.top = `${subTop}px`;
+        };
+        btn.addEventListener('mouseenter', openSub);
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openSub();
+        });
+      } else {
+        if (!isSubmenu) {
+          btn.addEventListener('mouseenter', () => {
+            container
+              .querySelectorAll('.menu-item.active')
+              .forEach((el) => el.classList.remove('active'));
+            if (openSubmenuParentId && contextSubmenuEl) {
+              contextSubmenuEl.classList.add('hidden');
+              openSubmenuParentId = null;
+            }
+          });
+        }
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          closeMenus();
+          entry.onSelect();
+        });
+      }
+      container.appendChild(btn);
     }
+  }
+
+  function showContextMenu(items, x, y, anchorRow) {
+    closeMenus();
+    if (!items || items.length === 0) {
+      return;
+    }
+    if (anchorRow) {
+      activeMenuAnchorEl = anchorRow;
+      anchorRow.classList.add('menu-open');
+    }
+    renderMenuItems(contextMenuEl, items, false);
     positionMenu(contextMenuEl, x, y);
   }
 
@@ -370,159 +430,239 @@
     toolbarEl.appendChild(rightGroup);
   }
 
-  function buildSpaceMenuItems(space) {
-    const items = [
-      {
-        icon: 'plus',
-        label: 'New Terminal in Space',
-        onSelect: () =>
-          vscode.postMessage({
-            type: 'spaceAction',
-            action: 'newTerminalInSpace',
-            spaceId: space.id,
-          }),
-      },
-    ];
-    if (space.folder) {
-      items.push({
-        icon: 'folderOpen',
-        label: 'Open Space Folder in New Window',
-        onSelect: () =>
-          vscode.postMessage({
-            type: 'spaceAction',
-            action: 'openSpaceFolder',
-            spaceId: space.id,
-          }),
-      });
+  const DEFAULT_TERMINAL_ORDER = [
+    'openTerminalNative',
+    'openTerminalWebview',
+    'adoptTerminalToSpace',
+    'interruptTerminal',
+    'killTerminal',
+    'previewInArp',
+    'openNoteInArp',
+    'setGtdInArp',
+    'linkToArpSession',
+    'unlinkFromArpSession',
+  ];
+  const DEFAULT_TERMINAL_MAIN_ACTIONS = [
+    'openTerminalNative',
+    'openTerminalWebview',
+    'adoptTerminalToSpace',
+    'interruptTerminal',
+    'killTerminal',
+  ];
+  const DEFAULT_TERMINAL_LABELS = {
+    openTerminalNative: 'Open in Native Terminal (Mode A)',
+    openTerminalWebview: 'Open in XTerm Webview (Mode B)',
+    adoptTerminalToSpace: 'Adopt into Space…',
+    interruptTerminal: 'Interrupt (Ctrl+C)',
+    killTerminal: 'Kill Terminal',
+    previewInArp: 'Preview Transcript in Agent Resume',
+    openNoteInArp: 'Open Session Note in Agent Resume',
+    setGtdInArp: 'Set GTD Status in Agent Resume',
+    linkToArpSession: 'Link Terminal to Agent Resume Session…',
+    unlinkFromArpSession: 'Unlink Terminal from Agent Resume Session',
+  };
+
+  const DEFAULT_SPACE_ORDER = ['newTerminalInSpace', 'openSpaceFolder', 'renameSpace'];
+  const DEFAULT_SPACE_MAIN_ACTIONS = ['newTerminalInSpace', 'openSpaceFolder'];
+  const DEFAULT_SPACE_LABELS = {
+    newTerminalInSpace: 'New Terminal in Space',
+    openSpaceFolder: 'Open Space Folder in New Window',
+    renameSpace: 'Rename Space',
+  };
+
+  function isSpaceActionApplicable(space, action) {
+    if (action === 'openSpaceFolder') {
+      return Boolean(space.folder);
     }
-    items.push({
-      icon: 'edit',
-      label: 'Rename Space',
+    return true;
+  }
+
+  function iconNameForSpaceAction(action) {
+    switch (action) {
+      case 'newTerminalInSpace':
+        return 'plus';
+      case 'openSpaceFolder':
+        return 'folderOpen';
+      case 'renameSpace':
+        return 'edit';
+      default:
+        return 'more';
+    }
+  }
+
+  function makeSpaceActionMenuItem(space, action, labels) {
+    return {
+      id: action,
+      icon: iconNameForSpaceAction(action),
+      label: labels[action] || action,
       onSelect: () =>
         vscode.postMessage({
           type: 'spaceAction',
-          action: 'renameSpace',
+          action,
           spaceId: space.id,
         }),
+    };
+  }
+
+  function buildSpaceMenuItems(space) {
+    const cfg = appState?.menuConfig?.space || {};
+    const labels = cfg.labels || DEFAULT_SPACE_LABELS;
+    const mainActions = Array.isArray(cfg.mainActions)
+      ? cfg.mainActions
+      : DEFAULT_SPACE_MAIN_ACTIONS;
+    const itemOrder = Array.isArray(cfg.itemOrder) ? cfg.itemOrder : DEFAULT_SPACE_ORDER;
+    const mainSet = new Set(mainActions);
+
+    const mainItems = [];
+    const moreItems = [];
+    for (const action of itemOrder) {
+      if (!isSpaceActionApplicable(space, action)) {
+        continue;
+      }
+      const entry = makeSpaceActionMenuItem(space, action, labels);
+      if (mainSet.has(action)) {
+        mainItems.push(entry);
+      } else {
+        moreItems.push(entry);
+      }
+    }
+
+    const items = [...mainItems];
+    if (moreItems.length > 0) {
+      if (items.length > 0) {
+        items.push({ separator: true });
+      }
+      items.push({
+        id: 'spaceMore',
+        icon: 'more',
+        label: 'Show More',
+        children: moreItems,
+      });
+    }
+
+    if (items.length > 0) {
+      items.push({ separator: true });
+    }
+    items.push({
+      id: 'configureSpaceMenu',
+      icon: 'settings',
+      label: 'Customize Space Menu',
+      onSelect: () =>
+        vscode.postMessage({
+          type: 'spaceAction',
+          action: 'configureSpaceMenu',
+        }),
     });
+
     return items;
   }
 
-  function buildTerminalMenuItems(term) {
-    const items = [
-      {
-        icon: 'terminal',
-        label: 'Open in Native Terminal (Mode A)',
-        onSelect: () =>
-          vscode.postMessage({
-            type: 'terminalAction',
-            action: 'openTerminalNative',
-            address: term.address,
-          }),
-      },
-      {
-        icon: 'window',
-        label: 'Open in XTerm Webview (Mode B)',
-        onSelect: () =>
-          vscode.postMessage({
-            type: 'terminalAction',
-            action: 'openTerminalWebview',
-            address: term.address,
-          }),
-      },
-    ];
-
-    if (term.unassigned) {
-      items.push({ separator: true });
-      items.push({
-        icon: 'move',
-        label: 'Adopt into Space…',
-        onSelect: () =>
-          vscode.postMessage({
-            type: 'terminalAction',
-            action: 'adoptTerminalToSpace',
-            address: term.address,
-          }),
-      });
+  function isTerminalActionApplicable(term, action) {
+    switch (action) {
+      case 'adoptTerminalToSpace':
+        return Boolean(term.unassigned);
+      case 'previewInArp':
+      case 'openNoteInArp':
+      case 'setGtdInArp':
+      case 'linkToArpSession':
+        return Boolean(appState?.arpAvailable);
+      case 'unlinkFromArpSession':
+        return Boolean(appState?.arpAvailable && term.hasArpLink);
+      default:
+        return true;
     }
+  }
 
-    items.push({ separator: true });
-    items.push({
-      icon: 'pause',
-      label: 'Interrupt (Ctrl+C)',
+  function iconNameForTerminalAction(action) {
+    switch (action) {
+      case 'openTerminalNative':
+        return 'terminal';
+      case 'openTerminalWebview':
+        return 'window';
+      case 'adoptTerminalToSpace':
+        return 'move';
+      case 'interruptTerminal':
+        return 'pause';
+      case 'killTerminal':
+        return 'trash';
+      case 'previewInArp':
+        return 'eye';
+      case 'openNoteInArp':
+        return 'note';
+      case 'setGtdInArp':
+        return 'tag';
+      case 'linkToArpSession':
+        return 'link';
+      case 'unlinkFromArpSession':
+        return 'unlink';
+      default:
+        return 'more';
+    }
+  }
+
+  function makeTerminalActionMenuItem(term, action, labels) {
+    return {
+      id: action,
+      icon: iconNameForTerminalAction(action),
+      label: labels[action] || action,
       onSelect: () =>
         vscode.postMessage({
           type: 'terminalAction',
-          action: 'interruptTerminal',
+          action,
           address: term.address,
         }),
-    });
-    items.push({
-      icon: 'trash',
-      label: 'Kill Terminal',
-      onSelect: () =>
-        vscode.postMessage({
-          type: 'terminalAction',
-          action: 'killTerminal',
-          address: term.address,
-        }),
-    });
+    };
+  }
 
-    if (appState.arpAvailable) {
-      items.push({ separator: true });
-      items.push({
-        icon: 'eye',
-        label: 'Preview Transcript in Agent Resume',
-        onSelect: () =>
-          vscode.postMessage({
-            type: 'terminalAction',
-            action: 'previewInArp',
-            address: term.address,
-          }),
-      });
-      items.push({
-        icon: 'note',
-        label: 'Open Session Note in Agent Resume',
-        onSelect: () =>
-          vscode.postMessage({
-            type: 'terminalAction',
-            action: 'openNoteInArp',
-            address: term.address,
-          }),
-      });
-      items.push({
-        icon: 'tag',
-        label: 'Set GTD Status in Agent Resume',
-        onSelect: () =>
-          vscode.postMessage({
-            type: 'terminalAction',
-            action: 'setGtdInArp',
-            address: term.address,
-          }),
-      });
-      items.push({
-        icon: 'link',
-        label: 'Link Terminal to Agent Resume Session…',
-        onSelect: () =>
-          vscode.postMessage({
-            type: 'terminalAction',
-            action: 'linkToArpSession',
-            address: term.address,
-          }),
-      });
-      if (term.hasArpLink) {
-        items.push({
-          icon: 'unlink',
-          label: 'Unlink Terminal from Agent Resume Session',
-          onSelect: () =>
-            vscode.postMessage({
-              type: 'terminalAction',
-              action: 'unlinkFromArpSession',
-              address: term.address,
-            }),
-        });
+  function buildTerminalMenuItems(term) {
+    const cfg = appState?.menuConfig?.terminal || {};
+    const labels = cfg.labels || DEFAULT_TERMINAL_LABELS;
+    const mainActions = Array.isArray(cfg.mainActions)
+      ? cfg.mainActions
+      : DEFAULT_TERMINAL_MAIN_ACTIONS;
+    const itemOrder = Array.isArray(cfg.itemOrder) ? cfg.itemOrder : DEFAULT_TERMINAL_ORDER;
+    const mainSet = new Set(mainActions);
+
+    const mainItems = [];
+    const moreItems = [];
+    for (const action of itemOrder) {
+      if (!isTerminalActionApplicable(term, action)) {
+        continue;
+      }
+      const entry = makeTerminalActionMenuItem(term, action, labels);
+      if (mainSet.has(action)) {
+        mainItems.push(entry);
+      } else {
+        moreItems.push(entry);
       }
     }
+
+    const items = [...mainItems];
+    if (moreItems.length > 0) {
+      if (items.length > 0) {
+        items.push({ separator: true });
+      }
+      items.push({
+        id: 'terminalMore',
+        icon: 'more',
+        label: 'Show More',
+        children: moreItems,
+      });
+    }
+
+    if (items.length > 0) {
+      items.push({ separator: true });
+    }
+    items.push({
+      id: 'configureTerminalMenu',
+      icon: 'settings',
+      label: 'Customize Terminal Menu',
+      onSelect: () =>
+        vscode.postMessage({
+          type: 'terminalAction',
+          action: 'configureTerminalMenu',
+        }),
+    });
 
     return items;
   }
@@ -561,32 +701,29 @@
 
     const actionsWrap = document.createElement('div');
     actionsWrap.className = 'row-actions';
-    actionsWrap.appendChild(
-      createIconBtn(
-        'terminal',
-        'Open in Native Terminal (Mode A)',
-        () =>
-          vscode.postMessage({
-            type: 'terminalAction',
-            action: 'openTerminalNative',
-            address: term.address,
-          }),
-        'row-action-btn'
-      )
-    );
-    actionsWrap.appendChild(
-      createIconBtn(
-        'window',
-        'Open in XTerm Webview (Mode B)',
-        () =>
-          vscode.postMessage({
-            type: 'terminalAction',
-            action: 'openTerminalWebview',
-            address: term.address,
-          }),
-        'row-action-btn'
-      )
-    );
+    const terminalCfg = appState?.menuConfig?.terminal || {};
+    const terminalMainActions = Array.isArray(terminalCfg.mainActions)
+      ? terminalCfg.mainActions
+      : DEFAULT_TERMINAL_MAIN_ACTIONS;
+    const terminalLabels = terminalCfg.labels || DEFAULT_TERMINAL_LABELS;
+    for (const action of terminalMainActions) {
+      if (!isTerminalActionApplicable(term, action)) {
+        continue;
+      }
+      actionsWrap.appendChild(
+        createIconBtn(
+          iconNameForTerminalAction(action),
+          terminalLabels[action] || action,
+          () =>
+            vscode.postMessage({
+              type: 'terminalAction',
+              action,
+              address: term.address,
+            }),
+          'row-action-btn'
+        )
+      );
+    }
     actionsWrap.appendChild(
       createIconBtn(
         'more',
@@ -654,28 +791,23 @@
 
     const actionsWrap = document.createElement('div');
     actionsWrap.className = 'row-actions';
-    actionsWrap.appendChild(
-      createIconBtn(
-        'plus',
-        'New Terminal in Space',
-        () =>
-          vscode.postMessage({
-            type: 'spaceAction',
-            action: 'newTerminalInSpace',
-            spaceId: space.id,
-          }),
-        'row-action-btn'
-      )
-    );
-    if (space.folder) {
+    const spaceCfg = appState?.menuConfig?.space || {};
+    const spaceMainActions = Array.isArray(spaceCfg.mainActions)
+      ? spaceCfg.mainActions
+      : DEFAULT_SPACE_MAIN_ACTIONS;
+    const spaceLabels = spaceCfg.labels || DEFAULT_SPACE_LABELS;
+    for (const action of spaceMainActions) {
+      if (!isSpaceActionApplicable(space, action)) {
+        continue;
+      }
       actionsWrap.appendChild(
         createIconBtn(
-          'folderOpen',
-          'Open Space Folder in New Window',
+          iconNameForSpaceAction(action),
+          spaceLabels[action] || action,
           () =>
             vscode.postMessage({
               type: 'spaceAction',
-              action: 'openSpaceFolder',
+              action,
               spaceId: space.id,
             }),
           'row-action-btn'
@@ -1088,7 +1220,10 @@
   });
 
   document.addEventListener('click', (e) => {
-    if (!contextMenuEl.contains(e.target)) {
+    if (
+      !contextMenuEl.contains(e.target) &&
+      !(contextSubmenuEl && contextSubmenuEl.contains(e.target))
+    ) {
       closeMenus();
     }
   });

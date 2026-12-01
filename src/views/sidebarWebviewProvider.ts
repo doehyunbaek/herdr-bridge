@@ -14,6 +14,16 @@ import {
 } from '../hub/sessionMonitor';
 import type { TerminalManager } from '../terminal/manager';
 import { formatTerminalDisplayName, type TerminalMode } from '../terminal/types';
+import {
+  loadMainSpaceActions,
+  loadSpaceItemOrder,
+  SPACE_MENU_ACTION_LABELS,
+} from '../menu/spaceContextMenu';
+import {
+  loadMainTerminalActions,
+  loadTerminalItemOrder,
+  TERMINAL_MENU_ACTION_LABELS,
+} from '../menu/terminalContextMenu';
 import { buildWebviewAgentIconMap } from './agentIcons';
 
 export type SidebarTabId = 'spaces' | 'sessions';
@@ -23,7 +33,7 @@ const ACTIVE_TAB_KEY = 'herdrBridge.sidebar.activeTab';
 const SPACE_EXPANSION_KEY = 'herdrBridge.sidebar.spaceExpansion';
 const BUCKET_EXPANSION_KEY = 'herdrBridge.sidebar.bucketExpansion';
 const CONNECTION_EXPANDED_KEY = 'herdrBridge.sidebar.connectionExpanded';
-const WEBVIEW_ASSET_VERSION = '1';
+const WEBVIEW_ASSET_VERSION = '2';
 
 const BUCKET_ORDER: readonly SessionBucket[] = ['needsYou', 'working', 'done', 'idle'];
 
@@ -314,10 +324,7 @@ export class SidebarWebviewProvider implements vscode.WebviewViewProvider, vscod
         await vscode.commands.executeCommand('herdrBridge.refresh');
         return;
       case 'openSettings':
-        await vscode.commands.executeCommand(
-          'workbench.action.openSettings',
-          '@ext:lucacicii.herdr-core-bridge'
-        );
+        await vscode.commands.executeCommand('herdrBridge.openSettings');
         return;
     }
   }
@@ -348,6 +355,10 @@ export class SidebarWebviewProvider implements vscode.WebviewViewProvider, vscod
   }
 
   private async handleSpaceAction(action?: string, spaceId?: string): Promise<void> {
+    if (action === 'configureSpaceMenu') {
+      await vscode.commands.executeCommand('herdrBridge.configureSpaceMenu');
+      return;
+    }
     if (!action || !spaceId) {
       return;
     }
@@ -367,6 +378,10 @@ export class SidebarWebviewProvider implements vscode.WebviewViewProvider, vscod
   }
 
   private async handleTerminalAction(action?: string, address?: string): Promise<void> {
+    if (action === 'configureTerminalMenu') {
+      await vscode.commands.executeCommand('herdrBridge.configureTerminalMenu');
+      return;
+    }
     if (!action || !address) {
       return;
     }
@@ -585,6 +600,22 @@ export class SidebarWebviewProvider implements vscode.WebviewViewProvider, vscod
     };
   }
 
+  private buildMenuConfig() {
+    const config = vscode.workspace.getConfiguration('herdrBridge');
+    return {
+      terminal: {
+        mainActions: loadMainTerminalActions(config),
+        itemOrder: loadTerminalItemOrder(config),
+        labels: { ...TERMINAL_MENU_ACTION_LABELS },
+      },
+      space: {
+        mainActions: loadMainSpaceActions(config),
+        itemOrder: loadSpaceItemOrder(config),
+        labels: { ...SPACE_MENU_ACTION_LABELS },
+      },
+    };
+  }
+
   private async postState(): Promise<void> {
     if (!this.view) {
       return;
@@ -595,6 +626,7 @@ export class SidebarWebviewProvider implements vscode.WebviewViewProvider, vscod
       activeTab: this.activeTab,
       arpAvailable: isArpInstalled(),
       providerIcons: buildWebviewAgentIconMap(this.view.webview, this.deps.context.extensionUri),
+      menuConfig: this.buildMenuConfig(),
       connection: this.buildConnectionDto(),
       spacesTab: this.buildSpacesTab(),
       sessionsTab: this.buildSessionsTab(),

@@ -26,6 +26,7 @@
     "build": "node esbuild.mjs",
     "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.webview.json --noEmit",
+    "test": "node scripts/sidebar-menu-and-settings.test.mjs",
     "smoke:hc": "node scripts/smoke-hc.mjs",
     "package": "pnpm run build && node scripts/package-vsix.mjs",
     "install:local": "pnpm run typecheck && pnpm run package && node scripts/install-local.mjs",
@@ -135,6 +136,96 @@
           ],
           "default": "all",
           "description": "Notification level for Herdr agent session state transitions."
+        },
+        "herdrBridge.terminalMenu.mainActions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "openTerminalNative",
+              "openTerminalWebview",
+              "adoptTerminalToSpace",
+              "interruptTerminal",
+              "killTerminal",
+              "previewInArp",
+              "openNoteInArp",
+              "setGtdInArp",
+              "linkToArpSession",
+              "unlinkFromArpSession"
+            ]
+          },
+          "default": [
+            "openTerminalNative",
+            "openTerminalWebview",
+            "adoptTerminalToSpace",
+            "interruptTerminal",
+            "killTerminal"
+          ],
+          "description": "Terminal context menu and hover row actions shown outside Show More. Array order is the preferred sequence."
+        },
+        "herdrBridge.terminalMenu.itemOrder": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "openTerminalNative",
+              "openTerminalWebview",
+              "adoptTerminalToSpace",
+              "interruptTerminal",
+              "killTerminal",
+              "previewInArp",
+              "openNoteInArp",
+              "setGtdInArp",
+              "linkToArpSession",
+              "unlinkFromArpSession"
+            ]
+          },
+          "default": [
+            "openTerminalNative",
+            "openTerminalWebview",
+            "adoptTerminalToSpace",
+            "interruptTerminal",
+            "killTerminal",
+            "previewInArp",
+            "openNoteInArp",
+            "setGtdInArp",
+            "linkToArpSession",
+            "unlinkFromArpSession"
+          ],
+          "description": "Preferred display order for all configurable terminal context menu actions."
+        },
+        "herdrBridge.spaceMenu.mainActions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "newTerminalInSpace",
+              "openSpaceFolder",
+              "renameSpace"
+            ]
+          },
+          "default": [
+            "newTerminalInSpace",
+            "openSpaceFolder"
+          ],
+          "description": "Space context menu and hover row actions shown outside Show More. Array order is the preferred sequence."
+        },
+        "herdrBridge.spaceMenu.itemOrder": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "newTerminalInSpace",
+              "openSpaceFolder",
+              "renameSpace"
+            ]
+          },
+          "default": [
+            "newTerminalInSpace",
+            "openSpaceFolder",
+            "renameSpace"
+          ],
+          "description": "Preferred display order for all configurable space context menu actions."
         }
       }
     },
@@ -241,6 +332,21 @@
       {
         "command": "herdrBridge.sendSelectionToTerminal",
         "title": "Herdr Bridge: Send Reference (@path#L) to Active Terminal"
+      },
+      {
+        "command": "herdrBridge.openSettings",
+        "title": "Herdr Bridge: Open Settings",
+        "icon": "$(settings-gear)"
+      },
+      {
+        "command": "herdrBridge.configureTerminalMenu",
+        "title": "Customize Terminal Menu",
+        "icon": "$(settings-gear)"
+      },
+      {
+        "command": "herdrBridge.configureSpaceMenu",
+        "title": "Customize Space Menu",
+        "icon": "$(settings-gear)"
       }
     ],
     "menus": {
@@ -264,6 +370,11 @@
           "command": "herdrBridge.refresh",
           "when": "view == herdrBridge.terminalsView",
           "group": "navigation@4"
+        },
+        {
+          "command": "herdrBridge.openSettings",
+          "when": "view == herdrBridge.terminalsView",
+          "group": "navigation@5"
         },
         {
           "command": "herdrBridge.refresh",
@@ -341,6 +452,16 @@
           "command": "herdrBridge.unlinkFromArpSession",
           "when": "herdrBridge.arpAvailable && view == herdrBridge.terminalsView && (viewItem == herdrTerminal || viewItem == herdrTerminalUnassigned)",
           "group": "4_arp@5"
+        },
+        {
+          "command": "herdrBridge.configureSpaceMenu",
+          "when": "view == herdrBridge.terminalsView && viewItem == herdrSpace",
+          "group": "9_customize@1"
+        },
+        {
+          "command": "herdrBridge.configureTerminalMenu",
+          "when": "(view == herdrBridge.terminalsView && (viewItem == herdrTerminal || viewItem == herdrTerminalUnassigned)) || (view == herdrBridge.sessionsView && viewItem == herdrSession)",
+          "group": "9_customize@1"
         }
       ],
       "editor/context": [
