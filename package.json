@@ -26,7 +26,7 @@
     "build": "node esbuild.mjs",
     "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.webview.json --noEmit",
-    "test": "node scripts/sidebar-menu-and-settings.test.mjs",
+    "test": "node scripts/sidebar-menu-and-settings.test.mjs && node scripts/machines.test.mjs",
     "smoke:hc": "node scripts/smoke-hc.mjs",
     "package": "pnpm run build && node scripts/package-vsix.mjs",
     "install:local": "pnpm run typecheck && pnpm run package && node scripts/install-local.mjs",
@@ -337,6 +337,21 @@
         "command": "herdrBridge.openSettings",
         "title": "Herdr Bridge: Open Settings",
         "icon": "$(settings-gear)"
+      },
+      {
+        "command": "herdrBridge.addMachine",
+        "title": "Herdr Bridge: Add Machine",
+        "icon": "$(server)"
+      },
+      {
+        "command": "herdrBridge.manageMachines",
+        "title": "Herdr Bridge: Manage Machines",
+        "icon": "$(server-environment)"
+      },
+      {
+        "command": "herdrBridge.newTerminalOnMachine",
+        "title": "Herdr Bridge: New Terminal on Machine",
+        "icon": "$(terminal)"
       },
       {
         "command": "herdrBridge.configureTerminalMenu",

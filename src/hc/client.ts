@@ -15,6 +15,13 @@ import {
   type HcFrame,
   type HcHelloResult,
   type HcListResult,
+  type HcMachine,
+  type HcMachineAddParams,
+  type HcMachineExecParams,
+  type HcMachineExecRawResult,
+  type HcMachineExecResult,
+  type HcMachineListResult,
+  type HcMachineView,
   type HcReadResult,
   type HcRunParams,
   type HcStatusResult,
@@ -22,11 +29,40 @@ import {
   type HcTerminal,
 } from './types';
 
+interface RpcErrorPayload {
+  code: number;
+  message: string;
+  data?: unknown;
+}
+
 interface RpcResponse<T = unknown> {
   jsonrpc: string;
   id: number;
   result?: T;
-  error?: { code: number; message: string; data?: unknown };
+  error?: RpcErrorPayload;
+}
+
+export class HcRpcError extends Error {
+  readonly code: number;
+  readonly kind?: string;
+  readonly data?: unknown;
+
+  constructor(payload: RpcErrorPayload) {
+    const dataObj =
+      payload.data && typeof payload.data === 'object'
+        ? (payload.data as Record<string, unknown>)
+        : undefined;
+    const kind = typeof dataObj?.kind === 'string' ? dataObj.kind : undefined;
+    const detailMessage =
+      typeof dataObj?.message === 'string' && dataObj.message.trim()
+        ? dataObj.message.trim()
+        : payload.message;
+    super(detailMessage || `hc rpc error (${payload.code})`);
+    this.name = 'HcRpcError';
+    this.code = payload.code;
+    this.kind = kind;
+    this.data = payload.data;
+  }
 }
 
 export function defaultSocketPath(): string {
@@ -128,7 +164,7 @@ export class HcClient {
         try {
           const resp = JSON.parse(line) as RpcResponse<T>;
           if (resp.error) {
-            finish(new Error(`hc rpc error (${resp.error.code}): ${resp.error.message}`));
+            finish(new HcRpcError(resp.error));
             return;
           }
           finish(undefined, resp.result as T);
@@ -210,6 +246,58 @@ export class HcClient {
   async docGet<T = unknown>(name: string): Promise<T> {
     const res = await this.call<{ value: T; version: number }>('doc.get', { name });
     return res.value;
+  }
+
+  listMachines(): Promise<HcMachineListResult> {
+    return this.call<HcMachineListResult>('machine.list', {});
+  }
+
+  addMachine(params: HcMachineAddParams, timeoutMs = 30000): Promise<HcMachine> {
+    const payload: Record<string, unknown> = {};
+    if (params.target?.trim()) {
+      payload.target = params.target.trim();
+    }
+    if (params.name?.trim()) {
+      payload.name = params.name.trim();
+    }
+    if (params.via?.trim()) {
+      payload.via = params.via.trim();
+    }
+    if (params.session?.trim()) {
+      payload.session = params.session.trim();
+    }
+    if (params.temporary) {
+      payload.temporary = true;
+    }
+    return this.call<HcMachine>('machine.add', payload, timeoutMs);
+  }
+
+  connectMachine(machine: string, timeoutMs = 15000): Promise<HcMachineView> {
+    return this.call<HcMachineView>('machine.connect', { machine }, timeoutMs);
+  }
+
+  renameMachine(machine: string, newName: string): Promise<HcMachine> {
+    return this.call<HcMachine>('machine.rename', { machine, new_name: newName });
+  }
+
+  async removeMachine(machine: string): Promise<void> {
+    await this.call<unknown>('machine.rm', { machine });
+  }
+
+  async execOnMachine(
+    params: HcMachineExecParams,
+    timeoutMs = 15000
+  ): Promise<HcMachineExecResult> {
+    const raw = await this.call<HcMachineExecRawResult>('machine.exec', params, timeoutMs);
+    return {
+      code: raw.code ?? null,
+      signal: raw.signal ?? null,
+      stdout: raw.stdout ? Buffer.from(raw.stdout, 'base64').toString('utf8') : '',
+      stderr: raw.stderr ? Buffer.from(raw.stderr, 'base64').toString('utf8') : '',
+      truncated: Boolean(raw.truncated),
+      timedOut: Boolean(raw.timed_out),
+      ms: raw.ms ?? 0,
+    };
   }
 
   async attach(params: HcAttachParams): Promise<HcAttachStream> {
@@ -393,7 +481,7 @@ export class FramedConnection extends EventEmitter {
       }
       this.pendingRpc.delete(resp.id);
       if (resp.error) {
-        pending.reject(new Error(`hc rpc error (${resp.error.code}): ${resp.error.message}`));
+        pending.reject(new HcRpcError(resp.error));
       } else {
         pending.resolve(resp.result);
       }

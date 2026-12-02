@@ -148,7 +148,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<HerdrB
       webviewOptions: { retainContextWhenHidden: true },
     }),
     hub.onDidChange(updateMonitoring),
-    hub.onDidChange(() => settingsPanel.postConnectionStatus()),
+    hub.onDidChange(() => {
+      settingsPanel.postConnectionStatus();
+      settingsPanel.postMachinesState();
+    }),
     arpResolver.onDidChange(() => {
       sessionsProvider.refresh();
       terminalsProvider.refresh();
@@ -310,6 +313,35 @@ export async function activate(context: vscode.ExtensionContext): Promise<HerdrB
     }),
 
     vscode.commands.registerCommand('herdrBridge.newTerminal', async () => {
+      const machines = hub.getMachines(false);
+      if (machines.length > 0) {
+        const picked = await vscode.window.showQuickPick(
+          [
+            {
+              label: '$(device-desktop) This Computer',
+              description: 'Local machine',
+              machineName: undefined as string | undefined,
+            },
+            ...machines.map((m) => ({
+              label: `$(server) ${m.name}`,
+              description: `${m.state} · ${m.target}`,
+              machineName: m.name as string | undefined,
+            })),
+          ],
+          { placeHolder: 'Choose where to start the new terminal' }
+        );
+        if (!picked) {
+          return;
+        }
+        if (picked.machineName) {
+          await vscode.commands.executeCommand(
+            'herdrBridge.newTerminalOnMachine',
+            picked.machineName
+          );
+          return;
+        }
+      }
+
       const defaultCwd = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || process.env.HOME || '/';
       const cmdLine = await vscode.window.showInputBox({
         prompt: 'Command to run in new herdr-core terminal (leave empty for default shell)',
@@ -409,11 +441,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<HerdrB
 
     vscode.commands.registerCommand('herdrBridge.newTerminalInSpace', async (arg) => {
       const space = resolveSpaceFromArg(hub, arg);
-      const cwd =
-        space?.folder || vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || process.env.HOME || '/';
+      const remoteMachine = space?.machine?.trim() || undefined;
+      const cwd = remoteMachine
+        ? space?.folder || undefined
+        : space?.folder || vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || process.env.HOME || '/';
       const cmdLine = await vscode.window.showInputBox({
         prompt: space
-          ? `Command to run in Space "${space.name}" (leave empty for default shell)`
+          ? `Command to run in Space "${space.name}"${remoteMachine ? ` (@${remoteMachine})` : ''} (leave empty for default shell)`
           : 'Command to run in new terminal',
         placeHolder: 'e.g. zsh, claude, omp',
       });
@@ -422,6 +456,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<HerdrB
       }
       try {
         const created = await hub.client.runTerminal({
+          on: remoteMachine,
           cwd,
           line: cmdLine.trim() || undefined,
           keep: true,
@@ -534,6 +569,60 @@ export async function activate(context: vscode.ExtensionContext): Promise<HerdrB
       sendSelectionToActiveTerminal(hub, terminalManager)
     ),
     vscode.commands.registerCommand('herdrBridge.openSettings', () => settingsPanel.open()),
+    vscode.commands.registerCommand('herdrBridge.addMachine', () => settingsPanel.open('machines')),
+    vscode.commands.registerCommand('herdrBridge.manageMachines', () =>
+      settingsPanel.open('machines')
+    ),
+    vscode.commands.registerCommand('herdrBridge.newTerminalOnMachine', async (arg?: unknown) => {
+      let machineName = typeof arg === 'string' && arg.trim() ? arg.trim() : undefined;
+      if (!machineName) {
+        const machines = hub.getMachines(false);
+        if (machines.length === 0) {
+          const action = await vscode.window.showInformationMessage(
+            'No remote machines added yet.',
+            'Add Machine'
+          );
+          if (action === 'Add Machine') {
+            await settingsPanel.open('machines');
+          }
+          return;
+        }
+        const picked = await vscode.window.showQuickPick(
+          machines.map((m) => ({
+            label: m.name,
+            description: `${m.state} · ${m.target}`,
+            machineName: m.name,
+          })),
+          { placeHolder: 'Select a remote machine' }
+        );
+        machineName = picked?.machineName;
+      }
+      if (!machineName) {
+        return;
+      }
+      const cmdLine = await vscode.window.showInputBox({
+        prompt: `Command to run on "${machineName}" (leave empty for default shell)`,
+        placeHolder: 'e.g. zsh, claude, omp',
+      });
+      if (cmdLine === undefined) {
+        return;
+      }
+      try {
+        const created = await hub.client.runTerminal({
+          on: machineName,
+          line: cmdLine.trim() || undefined,
+          keep: true,
+        });
+        await hub.refresh();
+        await terminalManager.openTerminal(created.address);
+      } catch (err) {
+        void vscode.window.showErrorMessage(
+          `Failed to create terminal on ${machineName}: ${
+            err instanceof Error ? err.message : String(err)
+          }`
+        );
+      }
+    }),
     vscode.commands.registerCommand('herdrBridge.configureTerminalMenu', () =>
       settingsPanel.open('terminalMenu')
     ),

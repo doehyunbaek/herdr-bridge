@@ -31,9 +31,10 @@ export type SidebarStatusKind = 'needsYou' | 'working' | 'done' | 'idle';
 
 const ACTIVE_TAB_KEY = 'herdrBridge.sidebar.activeTab';
 const SPACE_EXPANSION_KEY = 'herdrBridge.sidebar.spaceExpansion';
+const MACHINE_EXPANSION_KEY = 'herdrBridge.sidebar.machineExpansion';
 const BUCKET_EXPANSION_KEY = 'herdrBridge.sidebar.bucketExpansion';
 const CONNECTION_EXPANDED_KEY = 'herdrBridge.sidebar.connectionExpanded';
-const WEBVIEW_ASSET_VERSION = '2';
+const WEBVIEW_ASSET_VERSION = '4';
 
 const BUCKET_ORDER: readonly SessionBucket[] = ['needsYou', 'working', 'done', 'idle'];
 
@@ -70,11 +71,25 @@ interface SidebarSpaceDto {
   name: string;
   folder: string;
   folderLabel: string;
+  machine?: string;
   terminalCount: number;
   statusKind?: 'needsYou' | 'working';
   expanded: boolean;
   tooltip: string;
   terminals: SidebarTerminalDto[];
+}
+
+interface SidebarMachineGroupDto {
+  name: string;
+  target: string;
+  state: string;
+  version: string;
+  why?: string;
+  expanded: boolean;
+  terminalCount: number;
+  tooltip: string;
+  spaces: SidebarSpaceDto[];
+  unassignedTerminals: SidebarTerminalDto[];
 }
 
 interface SidebarBucketDto {
@@ -106,12 +121,17 @@ interface SidebarConnectionDto {
     installed: boolean;
     path?: string;
   };
+  machines: Array<{
+    name: string;
+    state: string;
+  }>;
 }
 
 interface WebviewIncomingMessage {
   type?: string;
   tab?: string;
   spaceId?: string;
+  machine?: string;
   bucket?: string;
   expanded?: boolean;
   action?: string;
@@ -124,6 +144,7 @@ export class SidebarWebviewProvider implements vscode.WebviewViewProvider, vscod
   private view?: vscode.WebviewView;
   private activeTab: SidebarTabId;
   private spaceExpansion: Record<string, boolean>;
+  private machineExpansion: Record<string, boolean>;
   private bucketExpansion: Record<string, boolean>;
   private connectionExpanded: boolean;
   private pendingPostTimer: ReturnType<typeof setTimeout> | undefined;
@@ -135,6 +156,9 @@ export class SidebarWebviewProvider implements vscode.WebviewViewProvider, vscod
     this.activeTab = savedTab === 'sessions' ? 'sessions' : 'spaces';
     this.spaceExpansion = {
       ...deps.context.workspaceState.get<Record<string, boolean>>(SPACE_EXPANSION_KEY, {}),
+    };
+    this.machineExpansion = {
+      ...deps.context.workspaceState.get<Record<string, boolean>>(MACHINE_EXPANSION_KEY, {}),
     };
     this.bucketExpansion = {
       ...deps.context.workspaceState.get<Record<string, boolean>>(BUCKET_EXPANSION_KEY, {}),
@@ -252,6 +276,20 @@ export class SidebarWebviewProvider implements vscode.WebviewViewProvider, vscod
         return;
       }
 
+      case 'toggleMachine': {
+        if (typeof message.machine !== 'string' || !message.machine) {
+          return;
+        }
+        this.machineExpansion[message.machine] = Boolean(message.expanded);
+        await this.deps.context.workspaceState.update(MACHINE_EXPANSION_KEY, this.machineExpansion);
+        await this.postState();
+        return;
+      }
+
+      case 'machineAction':
+        await this.handleMachineAction(message.action, message.machine);
+        return;
+
       case 'toggleBucket': {
         if (!isSessionBucket(message.bucket)) {
           return;
@@ -299,7 +337,11 @@ export class SidebarWebviewProvider implements vscode.WebviewViewProvider, vscod
         this.spaceExpansion[sp.id] = false;
       }
       this.spaceExpansion.__unassigned__ = false;
+      for (const m of this.deps.hub.getMachines(false)) {
+        this.machineExpansion[m.name] = false;
+      }
       await this.deps.context.workspaceState.update(SPACE_EXPANSION_KEY, this.spaceExpansion);
+      await this.deps.context.workspaceState.update(MACHINE_EXPANSION_KEY, this.machineExpansion);
     } else {
       for (const bucket of BUCKET_ORDER) {
         this.bucketExpansion[bucket] = false;
@@ -326,6 +368,9 @@ export class SidebarWebviewProvider implements vscode.WebviewViewProvider, vscod
       case 'openSettings':
         await vscode.commands.executeCommand('herdrBridge.openSettings');
         return;
+      case 'addMachine':
+        await vscode.commands.executeCommand('herdrBridge.addMachine');
+        return;
     }
   }
 
@@ -343,12 +388,46 @@ export class SidebarWebviewProvider implements vscode.WebviewViewProvider, vscod
       case 'switchMode':
         await vscode.commands.executeCommand('herdrBridge.switchMode');
         return;
+      case 'addMachine':
+        await vscode.commands.executeCommand('herdrBridge.addMachine');
+        return;
       case 'copySocket': {
         const socketPath = this.deps.hub.getEnvStatus()?.daemon.socketPath;
         if (socketPath) {
           await vscode.env.clipboard.writeText(socketPath);
           void vscode.window.showInformationMessage(`Copied socket path: ${socketPath}`);
         }
+        return;
+      }
+    }
+  }
+
+  private async handleMachineAction(action?: string, machine?: string): Promise<void> {
+    if (action === 'manageMachines') {
+      await vscode.commands.executeCommand('herdrBridge.manageMachines');
+      return;
+    }
+    if (!action || !machine) {
+      return;
+    }
+    switch (action) {
+      case 'newTerminalOnMachine':
+        await vscode.commands.executeCommand('herdrBridge.newTerminalOnMachine', machine);
+        return;
+      case 'connectMachine':
+        try {
+          await this.deps.hub.client.connectMachine(machine);
+          await this.deps.hub.refresh();
+        } catch (err) {
+          void vscode.window.showErrorMessage(
+            `Failed to connect to ${machine}: ${err instanceof Error ? err.message : String(err)}`
+          );
+        }
+        return;
+      case 'loginMachine': {
+        const term = vscode.window.createTerminal({ name: `Login: ${machine}` });
+        term.show();
+        term.sendText(`hc machine login ${machine}`);
         return;
       }
     }
@@ -492,53 +571,110 @@ export class SidebarWebviewProvider implements vscode.WebviewViewProvider, vscod
     };
   }
 
+  private serializeSpace(sp: HerdrSpace): SidebarSpaceDto {
+    const folderName = sp.folder ? path.basename(sp.folder) : '';
+    const folderLabel = folderName && folderName !== sp.name ? folderName : '';
+    const expanded =
+      sp.id in this.spaceExpansion
+        ? Boolean(this.spaceExpansion[sp.id])
+        : sp.terminals.length > 0;
+    const tooltip = [
+      `Space: ${sp.name}`,
+      `ID: ${sp.id}`,
+      sp.machine ? `Machine: ${sp.machine}` : '',
+      sp.folder ? `Folder: ${sp.folder}` : '',
+      `Terminals: ${sp.terminals.length}`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    return {
+      id: sp.id,
+      name: sp.name,
+      folder: sp.folder,
+      folderLabel,
+      machine: sp.machine || undefined,
+      terminalCount: sp.terminals.length,
+      statusKind: classifySpaceStatusKind(sp),
+      expanded,
+      tooltip,
+      terminals: expanded
+        ? sp.terminals.map((t) => this.serializeTerminalForSpace(t, sp.folder))
+        : [],
+    };
+  }
+
   private buildSpacesTab() {
-    const spaces: SidebarSpaceDto[] = this.deps.hub.getSpaces().map((sp) => {
-      const folderName = sp.folder ? path.basename(sp.folder) : '';
-      const folderLabel = folderName && folderName !== sp.name ? folderName : '';
-      const expanded =
-        sp.id in this.spaceExpansion
-          ? Boolean(this.spaceExpansion[sp.id])
-          : sp.terminals.length > 0;
-      const tooltip = [
-        `Space: ${sp.name}`,
-        `ID: ${sp.id}`,
-        sp.folder ? `Folder: ${sp.folder}` : '',
-        `Terminals: ${sp.terminals.length}`,
-      ]
-        .filter(Boolean)
-        .join('\n');
+    const allSpaces = this.deps.hub.getSpaces();
+    const allUnassigned = this.deps.hub.getUnassignedTerminals();
+    const remoteMachines = this.deps.hub.getMachines(false);
+    const machineNames = new Set(remoteMachines.map((m) => m.name));
 
-      return {
-        id: sp.id,
-        name: sp.name,
-        folder: sp.folder,
-        folderLabel,
-        terminalCount: sp.terminals.length,
-        statusKind: classifySpaceStatusKind(sp),
-        expanded,
-        tooltip,
-        terminals: expanded
-          ? sp.terminals.map((t) => this.serializeTerminalForSpace(t, sp.folder))
-          : [],
-      };
+    const localSpaces: SidebarSpaceDto[] = allSpaces
+      .filter((sp) => !sp.machine || !machineNames.has(sp.machine))
+      .map((sp) => this.serializeSpace(sp));
+
+    const localUnassigned = allUnassigned.filter((t) => {
+      const slashIdx = t.address.indexOf('/');
+      if (slashIdx <= 0) {
+        return true;
+      }
+      return !machineNames.has(t.address.slice(0, slashIdx));
     });
-
-    const unassignedTerms = this.deps.hub.getUnassignedTerminals();
     const unassignedExpanded =
       '__unassigned__' in this.spaceExpansion
         ? Boolean(this.spaceExpansion.__unassigned__)
         : true;
 
+    const machines: SidebarMachineGroupDto[] = remoteMachines.map((m) => {
+      const machineSpaces = allSpaces.filter((sp) => sp.machine === m.name);
+      const machineUnassigned = allUnassigned.filter((t) =>
+        t.address.startsWith(`${m.name}/`)
+      );
+      const terminalCount =
+        machineSpaces.reduce((sum, sp) => sum + sp.terminals.length, 0) +
+        machineUnassigned.length;
+      const expanded =
+        m.name in this.machineExpansion
+          ? Boolean(this.machineExpansion[m.name])
+          : terminalCount > 0 || machineSpaces.length > 0;
+      const tooltip = [
+        `Machine: ${m.name}`,
+        `Target: ${m.target}`,
+        `State: ${m.state}`,
+        m.version ? `hc: ${m.version}` : '',
+        m.why ? `Detail: ${m.why}` : '',
+        `Terminals: ${terminalCount}`,
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      return {
+        name: m.name,
+        target: m.target,
+        state: m.state,
+        version: m.version,
+        why: m.why || undefined,
+        expanded,
+        terminalCount,
+        tooltip,
+        spaces: expanded ? machineSpaces.map((sp) => this.serializeSpace(sp)) : [],
+        unassignedTerminals: expanded
+          ? machineUnassigned.map((t) => this.serializeTerminalForSpace(t))
+          : [],
+      };
+    });
+
     return {
-      spaces,
+      spaces: localSpaces,
       unassigned: {
-        count: unassignedTerms.length,
+        count: localUnassigned.length,
         expanded: unassignedExpanded,
         terminals: unassignedExpanded
-          ? unassignedTerms.map((t) => this.serializeTerminalForSpace(t))
+          ? localUnassigned.map((t) => this.serializeTerminalForSpace(t))
           : [],
       },
+      machines,
     };
   }
 
@@ -597,6 +733,10 @@ export class SidebarWebviewProvider implements vscode.WebviewViewProvider, vscod
         socketPath: this.deps.hub.client.getSocketPath(),
       },
       herdrApp: env?.herdrApp ?? { installed: false },
+      machines: this.deps.hub.getMachines(false).map((m) => ({
+        name: m.name,
+        state: m.state,
+      })),
     };
   }
 

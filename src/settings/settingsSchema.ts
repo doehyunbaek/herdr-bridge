@@ -4,6 +4,7 @@ export type SettingsSectionId =
   | 'general'
   | 'terminal'
   | 'connection'
+  | 'machines'
   | 'terminalMenu'
   | 'spaceMenu';
 

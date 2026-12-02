@@ -3,7 +3,14 @@ import * as vscode from 'vscode';
 import { HcClient, type HcEventStream } from '../hc/client';
 import { checkEnvironment, ensureDaemonIfInstalled, findHcBinary, startDaemon } from '../hc/detector';
 import { HerdrAppClient } from '../hc/happ';
-import type { HcAppDoc, HcAppSpace, HcEnvStatus, HcTerminal, HerdrSpace } from '../hc/types';
+import type {
+  HcAppDoc,
+  HcAppSpace,
+  HcEnvStatus,
+  HcMachineView,
+  HcTerminal,
+  HerdrSpace,
+} from '../hc/types';
 import { summarizeSessions, type SessionSummary } from './sessionMonitor';
 
 export type ConnectionState = 'connecting' | 'connected' | 'disconnected';
@@ -30,6 +37,7 @@ export class HerdrHub implements vscode.Disposable {
 
   private envStatus: HcEnvStatus | undefined;
   private terminals: HcTerminal[] = [];
+  private machines: HcMachineView[] = [];
   private appSpaces: HcAppSpace[] = [];
   private connectionState: ConnectionState = 'disconnected';
   private eventStream: HcEventStream | undefined;
@@ -49,6 +57,13 @@ export class HerdrHub implements vscode.Disposable {
     return this.terminals;
   }
 
+  getMachines(includeTemporary = false): HcMachineView[] {
+    if (includeTemporary) {
+      return [...this.machines];
+    }
+    return this.machines.filter((m) => !m.temporary);
+  }
+
   getTerminalById(address: string): HcTerminal | undefined {
     return this.terminals.find((t) => t.address === address);
   }
@@ -66,6 +81,7 @@ export class HerdrHub implements vscode.Disposable {
         id: sp.id,
         name: explicitName || folderBase || '',
         folder,
+        machine: sp.machine ?? null,
         terminals: [],
       });
     }
@@ -75,6 +91,8 @@ export class HerdrHub implements vscode.Disposable {
       if (!spaceId) {
         continue;
       }
+      const slashIdx = term.address.indexOf('/');
+      const inferredMachine = slashIdx > 0 ? term.address.slice(0, slashIdx) : null;
       let entry = spaceMap.get(spaceId);
       if (!entry) {
         const whereName = term.labels?.where?.split(' / ')[0]?.trim();
@@ -84,13 +102,19 @@ export class HerdrHub implements vscode.Disposable {
           id: spaceId,
           name: whereName || folderBase || '',
           folder,
+          machine: inferredMachine,
           terminals: [],
         };
         spaceMap.set(spaceId, entry);
-      } else if (!entry.name) {
-        const whereName = term.labels?.where?.split(' / ')[0]?.trim();
-        const cwdBase = term.cwd ? path.basename(term.cwd) : '';
-        entry.name = whereName || cwdBase;
+      } else {
+        if (!entry.name) {
+          const whereName = term.labels?.where?.split(' / ')[0]?.trim();
+          const cwdBase = term.cwd ? path.basename(term.cwd) : '';
+          entry.name = whereName || cwdBase;
+        }
+        if (!entry.machine && inferredMachine) {
+          entry.machine = inferredMachine;
+        }
       }
       entry.terminals.push(term);
     }
@@ -189,14 +213,17 @@ export class HerdrHub implements vscode.Disposable {
           this.fetchAppSpaces(),
         ]);
         this.terminals = list.terminals ?? [];
+        this.machines = Array.isArray(list.machines) ? list.machines : [];
         this.appSpaces = spaces;
       } catch {
         this.terminals = [];
+        this.machines = [];
         this.appSpaces = [];
       }
     } else {
       this.connectionState = 'disconnected';
       this.terminals = [];
+      this.machines = [];
       this.appSpaces = [];
     }
 
@@ -292,7 +319,12 @@ export class HerdrHub implements vscode.Disposable {
       this.eventStream = stream;
       this.connectionState = 'connected';
       this.terminals = stream.initial.terminals ?? [];
-      this.appSpaces = await this.fetchAppSpaces();
+      const [spaces, machineRes] = await Promise.all([
+        this.fetchAppSpaces(),
+        this.client.listMachines().catch(() => ({ machines: [] })),
+      ]);
+      this.appSpaces = spaces;
+      this.machines = Array.isArray(machineRes.machines) ? machineRes.machines : [];
       const env = await checkEnvironment(this.client);
       const appPath = this.herdrApp.getPath(true);
       env.herdrApp = { installed: Boolean(appPath), path: appPath };

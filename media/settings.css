@@ -393,3 +393,201 @@ body {
 .settings-link-btn:hover {
   color: var(--vscode-textLink-activeForeground);
 }
+
+.settings-machines {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.machines-card {
+  padding: 12px 14px;
+  border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.25));
+  border-radius: 6px;
+  background: var(--vscode-sideBar-background, var(--vscode-editor-background));
+}
+
+.machines-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.machines-card-title {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.machines-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.machines-empty {
+  font-size: 12px;
+  color: var(--vscode-descriptionForeground);
+  padding: 6px 2px;
+}
+
+.machine-row-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.2));
+  border-radius: 5px;
+  background: var(--vscode-editor-background);
+}
+
+.machine-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.machine-row-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.machine-row-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.machine-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.machine-sub {
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.machine-row-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.machine-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--vscode-descriptionForeground);
+}
+
+.machine-status-dot.connected {
+  background: var(--vscode-charts-green, #3fb950);
+}
+
+.machine-status-dot.connecting {
+  background: var(--vscode-charts-blue, #3b82f6);
+}
+
+.machine-status-dot.needs_login {
+  background: var(--vscode-charts-yellow, #d29922);
+}
+
+.machine-status-dot.unreachable {
+  background: var(--vscode-charts-red, #ef4444);
+}
+
+.machine-badge {
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.machine-badge.added {
+  color: var(--vscode-charts-green, #3fb950);
+  font-weight: 600;
+}
+
+.machine-notice {
+  padding: 8px 10px;
+  border-radius: 5px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  background: color-mix(in srgb, var(--vscode-charts-yellow, #d29922) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--vscode-charts-yellow, #d29922) 35%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.machine-notice.error {
+  background: color-mix(in srgb, var(--vscode-errorForeground, #f48771) 12%, transparent);
+  border-color: color-mix(in srgb, var(--vscode-errorForeground, #f48771) 35%, transparent);
+  color: var(--vscode-errorForeground, #f48771);
+}
+
+.machine-notice-title {
+  font-weight: 600;
+  color: var(--vscode-foreground);
+}
+
+.machine-code {
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 11.5px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: var(--vscode-textCodeBlock-background, rgba(128, 128, 128, 0.14));
+  color: var(--vscode-foreground);
+  word-break: break-all;
+}
+
+.machine-notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.machine-manual-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.machine-manual-row .settings-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.machine-advanced-toggle {
+  margin-top: 8px;
+  font-size: 11.5px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.machine-advanced-fields {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.settings-btn-danger {
+  color: var(--vscode-errorForeground, #f48771);
+}

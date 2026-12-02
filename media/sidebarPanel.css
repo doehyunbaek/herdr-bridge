@@ -221,6 +221,24 @@ body {
   background: var(--vscode-sideBarSectionHeader-background, transparent);
 }
 
+.tree-row.machine-row {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 12px;
+  font-weight: 600;
+  margin-top: 2px;
+}
+
+.tree-row.machine-row .row-actions {
+  display: inline-flex;
+  opacity: 0.85;
+}
+
+.tree-row.machine-row:hover .row-actions,
+.tree-row.machine-row.menu-open .row-actions {
+  opacity: 1;
+}
+
 .row-chevron {
   width: 14px;
   height: 14px;

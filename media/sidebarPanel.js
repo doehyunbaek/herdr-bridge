@@ -111,6 +111,8 @@
         '<path d="M5.5 10.5l-1.8 1.8a2.5 2.5 0 0 1-3.5-3.5l1.8-1.8M10.5 5.5l1.8-1.8a2.5 2.5 0 0 1 3.5 3.5l-1.8 1.8M5 5l6 6" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" fill="none"/>',
       agent:
         '<circle cx="8" cy="8" r="5" stroke="currentColor" stroke-width="1.2" fill="none"/><circle cx="6.2" cy="7.5" r=".8" fill="currentColor"/><circle cx="9.8" cy="7.5" r=".8" fill="currentColor"/><path d="M5.8 10.2c.6.6 1.4.9 2.2.9s1.6-.3 2.2-.9" stroke="currentColor" stroke-width="1.15" stroke-linecap="round" fill="none"/>',
+      server:
+        '<rect x="2.5" y="2.5" width="11" height="4.5" rx="1.2" stroke="currentColor" stroke-width="1.2" fill="none"/><rect x="2.5" y="9" width="11" height="4.5" rx="1.2" stroke="currentColor" stroke-width="1.2" fill="none"/><circle cx="5" cy="4.75" r=".75" fill="currentColor"/><circle cx="5" cy="11.25" r=".75" fill="currentColor"/>',
     };
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('viewBox', '0 0 16 16');
@@ -750,8 +752,8 @@
     return row;
   }
 
-  function renderSpaceRow(space) {
-    const row = createRowShell(0, {
+  function renderSpaceRow(space, level = 0) {
+    const row = createRowShell(level, {
       collapsible: true,
       expanded: space.expanded,
       tooltip: space.tooltip,
@@ -768,10 +770,11 @@
     labelEl.textContent = space.name;
     main.appendChild(labelEl);
 
-    if (space.folderLabel) {
+    const descParts = [space.machine ? `@${space.machine}` : '', space.folderLabel].filter(Boolean);
+    if (descParts.length > 0) {
       const descEl = document.createElement('span');
       descEl.className = 'row-desc';
-      descEl.textContent = space.folderLabel;
+      descEl.textContent = descParts.join(' · ');
       main.appendChild(descEl);
     }
     row.appendChild(main);
@@ -884,13 +887,220 @@
     treeRootEl.appendChild(box);
   }
 
+  function buildMachineMenuItems(machine) {
+    const items = [];
+    if (machine.state === 'connected') {
+      items.push({
+        label: `New Terminal on ${machine.name}`,
+        icon: 'plus',
+        onSelect: () =>
+          vscode.postMessage({
+            type: 'machineAction',
+            action: 'newTerminalOnMachine',
+            machine: machine.name,
+          }),
+      });
+    } else if (machine.state === 'needs_login') {
+      items.push({
+        label: `Login in Terminal (${machine.name})`,
+        icon: 'terminal',
+        onSelect: () =>
+          vscode.postMessage({
+            type: 'machineAction',
+            action: 'loginMachine',
+            machine: machine.name,
+          }),
+      });
+      items.push({
+        label: 'Reconnect',
+        icon: 'refresh',
+        onSelect: () =>
+          vscode.postMessage({
+            type: 'machineAction',
+            action: 'connectMachine',
+            machine: machine.name,
+          }),
+      });
+    } else {
+      items.push({
+        label: 'Reconnect',
+        icon: 'refresh',
+        onSelect: () =>
+          vscode.postMessage({
+            type: 'machineAction',
+            action: 'connectMachine',
+            machine: machine.name,
+          }),
+      });
+      items.push({
+        label: `New Terminal on ${machine.name}`,
+        icon: 'plus',
+        onSelect: () =>
+          vscode.postMessage({
+            type: 'machineAction',
+            action: 'newTerminalOnMachine',
+            machine: machine.name,
+          }),
+      });
+    }
+    items.push({ separator: true });
+    items.push({
+      label: 'Manage Machines…',
+      icon: 'settings',
+      onSelect: () =>
+        vscode.postMessage({
+          type: 'machineAction',
+          action: 'manageMachines',
+          machine: machine.name,
+        }),
+    });
+    return items;
+  }
+
+  function renderMachineGroup(machine) {
+    const row = createRowShell(0, {
+      collapsible: true,
+      expanded: machine.expanded,
+      extraClass: 'section-row machine-row',
+      tooltip: machine.tooltip,
+    });
+    row.dataset.machine = machine.name;
+
+    const icon = document.createElement('span');
+    icon.className = 'row-codicon';
+    icon.appendChild(svgIcon('server'));
+    row.appendChild(icon);
+
+    const main = document.createElement('div');
+    main.className = 'row-main';
+    const label = document.createElement('span');
+    label.className = 'row-label';
+    label.textContent = machine.name;
+    main.appendChild(label);
+
+    if (machine.state && machine.state !== 'connected') {
+      const desc = document.createElement('span');
+      desc.className = 'row-desc';
+      desc.textContent = machine.state.replace(/_/g, ' ');
+      main.appendChild(desc);
+    }
+    row.appendChild(main);
+
+    const badges = document.createElement('span');
+    badges.className = 'row-badges';
+    const dot = document.createElement('span');
+    const dotClass =
+      machine.state === 'connected'
+        ? 'connected'
+        : machine.state === 'connecting'
+          ? 'connecting'
+          : machine.state === 'needs_login'
+            ? 'needsYou'
+            : 'disconnected';
+    dot.className = `herdr-dot ${dotClass}`;
+    badges.appendChild(dot);
+
+    const count = document.createElement('span');
+    count.className = 'badge-count';
+    count.textContent = String(machine.terminalCount || 0);
+    badges.appendChild(count);
+    row.appendChild(badges);
+
+    const actionsWrap = document.createElement('div');
+    actionsWrap.className = 'row-actions';
+
+    if (machine.state === 'needs_login') {
+      actionsWrap.appendChild(
+        createIconBtn(
+          'terminal',
+          `Login in Terminal (${machine.name})`,
+          () =>
+            vscode.postMessage({
+              type: 'machineAction',
+              action: 'loginMachine',
+              machine: machine.name,
+            }),
+          'row-action-btn'
+        )
+      );
+    } else if (machine.state === 'unreachable') {
+      actionsWrap.appendChild(
+        createIconBtn(
+          'refresh',
+          `Reconnect ${machine.name}`,
+          () =>
+            vscode.postMessage({
+              type: 'machineAction',
+              action: 'connectMachine',
+              machine: machine.name,
+            }),
+          'row-action-btn'
+        )
+      );
+    } else {
+      actionsWrap.appendChild(
+        createIconBtn(
+          'plus',
+          `New Terminal on ${machine.name}`,
+          () =>
+            vscode.postMessage({
+              type: 'machineAction',
+              action: 'newTerminalOnMachine',
+              machine: machine.name,
+            }),
+          'row-action-btn'
+        )
+      );
+    }
+
+    actionsWrap.appendChild(
+      createIconBtn(
+        'more',
+        'More machine actions',
+        (_e, btn) => showContextMenuFromButton(buildMachineMenuItems(machine), btn, row),
+        'row-action-btn'
+      )
+    );
+    row.appendChild(actionsWrap);
+
+    row.addEventListener('click', () => {
+      closeMenus();
+      vscode.postMessage({
+        type: 'toggleMachine',
+        machine: machine.name,
+        expanded: !machine.expanded,
+      });
+    });
+    row.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      showContextMenu(buildMachineMenuItems(machine), e.clientX, e.clientY, row);
+    });
+    treeRootEl.appendChild(row);
+
+    if (machine.expanded) {
+      for (const sp of machine.spaces || []) {
+        treeRootEl.appendChild(renderSpaceRow(sp, 1));
+        if (sp.expanded) {
+          for (const term of sp.terminals || []) {
+            treeRootEl.appendChild(renderTerminalRow(term, 2));
+          }
+        }
+      }
+      for (const term of machine.unassignedTerminals || []) {
+        treeRootEl.appendChild(renderTerminalRow(term, 1));
+      }
+    }
+  }
+
   function renderSpacesTab() {
     renderOfflineBanner();
     const data = appState.spacesTab;
     const spaces = data.spaces || [];
     const unassigned = data.unassigned || { count: 0, expanded: true, terminals: [] };
+    const machines = Array.isArray(data.machines) ? data.machines : [];
 
-    if (spaces.length === 0 && unassigned.count === 0) {
+    if (spaces.length === 0 && unassigned.count === 0 && machines.length === 0) {
       const conn = appState.connection;
       if (conn?.state === 'connected') {
         renderEmptyState(
@@ -907,7 +1117,7 @@
     }
 
     for (const sp of spaces) {
-      treeRootEl.appendChild(renderSpaceRow(sp));
+      treeRootEl.appendChild(renderSpaceRow(sp, 0));
       if (sp.expanded) {
         for (const term of sp.terminals || []) {
           treeRootEl.appendChild(renderTerminalRow(term, 1));
@@ -958,6 +1168,10 @@
           treeRootEl.appendChild(renderTerminalRow(term, 1));
         }
       }
+    }
+
+    for (const machine of machines) {
+      renderMachineGroup(machine);
     }
   }
 
@@ -1093,6 +1307,20 @@
         });
       });
       actions.appendChild(quickBtn);
+    } else if (conn.state === 'connected') {
+      const addMachineBtn = document.createElement('button');
+      addMachineBtn.type = 'button';
+      addMachineBtn.className = 'banner-action-btn';
+      addMachineBtn.textContent = '+ Machine';
+      addMachineBtn.title = 'Add or manage remote SSH machines';
+      addMachineBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        vscode.postMessage({
+          type: 'connectionAction',
+          action: 'addMachine',
+        });
+      });
+      actions.appendChild(addMachineBtn);
     }
     summary.appendChild(actions);
 
@@ -1158,6 +1386,16 @@
         value: conn.modeLabel,
         tooltip: 'Click to toggle between Mode A (Native) and Mode B (XTerm Webview)',
         action: 'switchMode',
+        linkStyle: true,
+      },
+      {
+        key: 'Machines',
+        value:
+          Array.isArray(conn.machines) && conn.machines.length > 0
+            ? `${conn.machines.filter((m) => m.state === 'connected').length}/${conn.machines.length} connected · Manage…`
+            : 'Add machine…',
+        tooltip: 'Add or manage remote SSH machines',
+        action: 'addMachine',
         linkStyle: true,
       },
     ];

@@ -52,10 +52,72 @@ export interface HcTerminal {
   screen: string;
 }
 
+export type HcMachineState = 'connecting' | 'connected' | 'needs_login' | 'unreachable' | string;
+
+export interface HcMachine {
+  id: string;
+  name: string;
+  host: string;
+  target: string;
+  version: string;
+  session?: string | null;
+  temporary?: boolean;
+  via?: boolean;
+  keeps_running_after_logout?: boolean | null;
+  logout_linger_user?: string | null;
+}
+
+export interface HcMachineView extends HcMachine {
+  state: HcMachineState;
+  since_ms?: number | null;
+  why?: string | null;
+}
+
+export interface HcMachineListResult {
+  machines: HcMachineView[];
+}
+
+export interface HcMachineAddParams {
+  target?: string;
+  name?: string;
+  via?: string;
+  session?: string;
+  temporary?: boolean;
+}
+
+export interface HcMachineExecParams {
+  on?: string;
+  argv?: string[];
+  line?: string;
+  cwd?: string;
+  env?: Record<string, string>;
+  timeout?: number;
+}
+
+export interface HcMachineExecRawResult {
+  code?: number | null;
+  signal?: number | null;
+  stdout: string;
+  stderr: string;
+  truncated: boolean;
+  timed_out: boolean;
+  ms: number;
+}
+
+export interface HcMachineExecResult {
+  code: number | null;
+  signal: number | null;
+  stdout: string;
+  stderr: string;
+  truncated: boolean;
+  timedOut: boolean;
+  ms: number;
+}
+
 export interface HcListResult {
   terminals: HcTerminal[];
   hidden_finished: number;
-  machines: unknown;
+  machines: HcMachineView[];
 }
 
 export interface HcCoreInfo {
@@ -99,6 +161,7 @@ export interface HcAttachResult {
 }
 
 export interface HcRunParams {
+  on?: string;
   argv?: string[];
   line?: string;
   cwd?: string;
@@ -162,6 +225,7 @@ export interface HerdrSpace {
   id: string;
   name: string;
   folder: string;
+  machine?: string | null;
   terminals: HcTerminal[];
   unassigned?: boolean;
 }
