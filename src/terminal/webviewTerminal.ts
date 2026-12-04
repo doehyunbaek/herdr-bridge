@@ -29,6 +29,7 @@ export class WebviewTerminalHandle implements HerdrTerminalHandle {
   private pendingInput: string[] = [];
   private flushTimer: NodeJS.Timeout | undefined;
   private webviewReady = false;
+  private currentDisplayName: string;
   private disposed = false;
 
   constructor(
@@ -38,9 +39,12 @@ export class WebviewTerminalHandle implements HerdrTerminalHandle {
     private readonly historyLines: number,
     private readonly onSwitchToNative: (terminalId: string) => void,
     private readonly onBecameActive: (terminalId: string) => void,
-    existingPanel?: vscode.WebviewPanel
+    existingPanel?: vscode.WebviewPanel,
+    initialDisplayName?: string,
+    private readonly onUserInput?: (terminalId: string, data: string) => void
   ) {
     this.terminalId = termInfo.address;
+    this.currentDisplayName = initialDisplayName || formatTerminalDisplayName(termInfo);
 
     const webviewOptions = {
       enableScripts: true,
@@ -49,12 +53,12 @@ export class WebviewTerminalHandle implements HerdrTerminalHandle {
 
     if (existingPanel) {
       this.panel = existingPanel;
-      this.panel.title = `Herdr: ${formatTerminalDisplayName(termInfo)}`;
+      this.panel.title = `Herdr: ${this.currentDisplayName}`;
       this.panel.webview.options = webviewOptions;
     } else {
       this.panel = vscode.window.createWebviewPanel(
         'herdrBridge.xtermTerminal',
-        `Herdr: ${formatTerminalDisplayName(termInfo)}`,
+        `Herdr: ${this.currentDisplayName}`,
         vscode.ViewColumn.Beside,
         {
           ...webviewOptions,
@@ -92,6 +96,7 @@ export class WebviewTerminalHandle implements HerdrTerminalHandle {
         await this.attach(msg.cols, msg.rows);
         break;
       case 'input':
+        this.onUserInput?.(this.terminalId, msg.data);
         if (this.stream) {
           this.stream.writeData(msg.data);
         } else {
@@ -191,7 +196,7 @@ export class WebviewTerminalHandle implements HerdrTerminalHandle {
       void this.panel.webview.postMessage({
         type: 'ready',
         address: stream.meta.terminal.address,
-        title: formatTerminalDisplayName(stream.meta.terminal),
+        title: this.currentDisplayName,
         cols: stream.meta.terminal.cols,
         rows: stream.meta.terminal.rows,
         status: stream.meta.terminal.status?.state ?? 'idle',
@@ -252,6 +257,17 @@ export class WebviewTerminalHandle implements HerdrTerminalHandle {
 
   reveal(preserveFocus = false): void {
     this.panel.reveal(vscode.ViewColumn.Beside, preserveFocus);
+  }
+
+  updateDisplayName(displayName: string): void {
+    if (this.disposed || displayName === this.currentDisplayName) {
+      return;
+    }
+    this.currentDisplayName = displayName;
+    this.panel.title = `Herdr: ${displayName}`;
+    if (this.webviewReady) {
+      void this.panel.webview.postMessage({ type: 'title', title: displayName });
+    }
   }
 
   sendText(text: string, bracketed = true): void {
@@ -402,7 +418,7 @@ export class WebviewTerminalHandle implements HerdrTerminalHandle {
     <div class="toolbar">
       <div class="toolbar-left">
         <span class="badge">XTerm Webview</span>
-        <span id="term-title" class="title">${this.escapeHtml(formatTerminalDisplayName(this.termInfo))}</span>
+        <span id="term-title" class="title">${this.escapeHtml(this.currentDisplayName)}</span>
         <span id="term-dims" class="dims">connecting...</span>
       </div>
       <div class="toolbar-actions">

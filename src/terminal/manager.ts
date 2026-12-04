@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import type { HcTerminal } from '../hc/types';
 import type { HerdrHub } from '../hub/herdrHub';
 import { NativeTerminalHandle, registerNativeTerminalLinkProvider } from './nativeTerminal';
-import type { HerdrTerminalHandle, TerminalMode } from './types';
+import { formatTerminalDisplayName, type HerdrTerminalHandle, type TerminalMode } from './types';
 import { WebviewTerminalHandle } from './webviewTerminal';
 
 const PERSISTED_NATIVE_TERMINALS_KEY = 'herdrBridge.openNativeTerminals.v1';
@@ -22,7 +22,10 @@ export class TerminalManager implements vscode.Disposable {
   constructor(
     private readonly extensionUri: vscode.Uri,
     private readonly hub: HerdrHub,
-    private readonly workspaceState?: vscode.Memento
+    private readonly workspaceState?: vscode.Memento,
+    private readonly resolveDisplayName?: (term: HcTerminal) => string,
+    private readonly onUserInput?: (terminalId: string, data: string) => void,
+    private readonly onTerminalClosed?: (terminalId: string) => void
   ) {
     this.disposables.push(registerNativeTerminalLinkProvider(this.nativeRegistry));
 
@@ -62,6 +65,20 @@ export class TerminalManager implements vscode.Disposable {
 
   getOpenHandles(): HerdrTerminalHandle[] {
     return Array.from(this.handles.values());
+  }
+
+  private displayNameFor(term: HcTerminal): string {
+    return this.resolveDisplayName ? this.resolveDisplayName(term) : formatTerminalDisplayName(term);
+  }
+
+  refreshDisplayNames(): void {
+    for (const [terminalId, handle] of this.handles) {
+      const termInfo = this.hub.getTerminalById(terminalId);
+      if (!termInfo) {
+        continue;
+      }
+      handle.updateDisplayName?.(this.displayNameFor(termInfo));
+    }
   }
 
   private persistNativeTerminals(): void {
@@ -107,6 +124,7 @@ export class TerminalManager implements vscode.Disposable {
     }
 
     const historyLines = this.getHistoryLines();
+    const initialDisplayName = this.displayNameFor(termInfo);
     let handle: HerdrTerminalHandle;
 
     if (targetMode === 'webview') {
@@ -120,14 +138,19 @@ export class TerminalManager implements vscode.Disposable {
         },
         (id) => {
           this.activeTerminalId = id;
-        }
+        },
+        undefined,
+        initialDisplayName,
+        this.onUserInput
       );
     } else {
       handle = new NativeTerminalHandle(
         this.hub.client,
         termInfo,
         historyLines,
-        this.nativeRegistry
+        this.nativeRegistry,
+        initialDisplayName,
+        this.onUserInput
       );
     }
 
@@ -142,6 +165,7 @@ export class TerminalManager implements vscode.Disposable {
       if (this.activeTerminalId === terminalId) {
         this.activeTerminalId = undefined;
       }
+      this.onTerminalClosed?.(terminalId);
       this.persistNativeTerminals();
     });
 
@@ -177,7 +201,9 @@ export class TerminalManager implements vscode.Disposable {
       (id) => {
         this.activeTerminalId = id;
       },
-      panel
+      panel,
+      this.displayNameFor(termInfo),
+      this.onUserInput
     );
 
     this.handles.set(terminalId, handle);
@@ -192,6 +218,7 @@ export class TerminalManager implements vscode.Disposable {
       if (this.activeTerminalId === terminalId) {
         this.activeTerminalId = undefined;
       }
+      this.onTerminalClosed?.(terminalId);
     });
   }
 

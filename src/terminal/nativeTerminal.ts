@@ -19,23 +19,29 @@ export class NativeTerminalHandle implements HerdrTerminalHandle {
 
   private readonly writeEmitter = new vscode.EventEmitter<string>();
   private readonly closeEmitter = new vscode.EventEmitter<number | void>();
+  private readonly nameEmitter = new vscode.EventEmitter<string>();
   private readonly disposeEmitter = new vscode.EventEmitter<void>();
   private readonly decoder = new TextDecoder('utf-8');
   private stream: HcAttachStream | undefined;
   private pendingInput: string[] = [];
+  private currentName: string;
   private disposed = false;
 
   constructor(
     private readonly client: HcClient,
     private readonly termInfo: HcTerminal,
     private readonly historyLines: number,
-    registry: WeakMap<vscode.Terminal, NativeTerminalHandle>
+    registry: WeakMap<vscode.Terminal, NativeTerminalHandle>,
+    initialDisplayName?: string,
+    private readonly onUserInput?: (terminalId: string, data: string) => void
   ) {
     this.terminalId = termInfo.address;
+    this.currentName = `Herdr: ${initialDisplayName || formatTerminalDisplayName(termInfo)}`;
 
     const pty: vscode.Pseudoterminal = {
       onDidWrite: this.writeEmitter.event,
       onDidClose: this.closeEmitter.event,
+      onDidChangeName: this.nameEmitter.event,
       open: (initialDimensions) => {
         void this.attach(initialDimensions);
       },
@@ -44,6 +50,7 @@ export class NativeTerminalHandle implements HerdrTerminalHandle {
         this.fireDisposed();
       },
       handleInput: (data) => {
+        this.onUserInput?.(this.terminalId, data);
         if (this.stream) {
           this.stream.writeData(data);
         } else {
@@ -56,12 +63,24 @@ export class NativeTerminalHandle implements HerdrTerminalHandle {
     };
 
     this.terminal = vscode.window.createTerminal({
-      name: `Herdr: ${formatTerminalDisplayName(termInfo)}`,
+      name: this.currentName,
       pty,
       iconPath: new vscode.ThemeIcon('terminal'),
       isTransient: true,
     });
     registry.set(this.terminal, this);
+  }
+
+  updateDisplayName(displayName: string): void {
+    if (this.disposed) {
+      return;
+    }
+    const nextName = `Herdr: ${displayName}`;
+    if (nextName === this.currentName) {
+      return;
+    }
+    this.currentName = nextName;
+    this.nameEmitter.fire(nextName);
   }
 
   getCwd(): string {
@@ -158,6 +177,7 @@ export class NativeTerminalHandle implements HerdrTerminalHandle {
     this.disposeEmitter.fire();
     this.writeEmitter.dispose();
     this.closeEmitter.dispose();
+    this.nameEmitter.dispose();
     this.disposeEmitter.dispose();
   }
 

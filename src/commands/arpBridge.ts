@@ -1,7 +1,16 @@
-import { normalizeDir } from '../api';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { normalizeDir } from '../api';
 import type { HcTerminal } from '../hc/types';
+import {
+  DynamicSessionTracker,
+  TerminalInputCommandDetector,
+  detectTerminalProvider,
+  extractStaticSessionRef,
+  type ResolvedTerminalSession,
+} from '../hub/dynamicSessionTracker';
 
 const ARP_EXTENSION_IDS = ['wuzhengzhe.agent-resume-panel', 'lucacicii.agent-resume-panel-v2'];
 
@@ -55,99 +64,52 @@ export async function syncArpContext(): Promise<void> {
   await vscode.commands.executeCommand('setContext', 'herdrBridge.arpAvailable', isArpInstalled());
 }
 
-function normalizeProviderAlias(raw: string): string | undefined {
-  const norm = raw.toLowerCase();
-  if (norm.includes('claude')) return 'claude';
-  if (norm.includes('codex')) return 'codex';
-  if (norm === 'omp' || norm.startsWith('omp ')) return 'omp';
-  if (norm === 'pi' || norm.startsWith('pi ')) return 'pi';
-  if (norm === 'agy' || norm.includes('antigravity')) return 'agy';
-  if (norm.includes('opencode')) return 'opencode';
-  if (norm.includes('grok')) return 'grok';
-  if (norm.includes('cursor')) return 'cursor';
-  if (norm.includes('prime')) return 'prime';
-  return undefined;
-}
-
 export function extractArpSessionRef(
   term: HcTerminal
 ): { provider: string; id?: string; title: string; projectPath: string } | undefined {
   const title = term.status?.title || term.title || term.name || term.address;
   const projectPath = term.foreground?.cwd || term.cwd || term.labels?.workspace || '';
 
-  const alma = term.labels?.['alma.session']?.trim();
-  if (alma) {
-    const parts = alma.split(':');
-    const provider = normalizeProviderAlias(parts[0] ?? '');
-    const id = parts.length >= 3 && parts[1] === 'id' ? parts.slice(2).join(':').trim() : parts[1]?.trim();
-    if (provider && id) {
-      return { provider, id, title, projectPath };
-    }
+  const staticRef = extractStaticSessionRef(term);
+  if (staticRef) {
+    return { provider: staticRef.provider, id: staticRef.id, title, projectPath };
   }
 
-  const argv = [...(term.foreground?.argv ?? []), ...(term.argv ?? [])];
-  const rawApp =
-    term.status?.app ||
-    term.template ||
-    term.foreground?.name ||
-    (argv[0] ? path.basename(argv[0]) : '');
-  const provider = rawApp ? normalizeProviderAlias(rawApp) : undefined;
+  const provider = detectTerminalProvider(term);
   if (!provider) {
     return undefined;
   }
-
-  // A previous unlink left a tombstone: do not re-derive the id from the resume flag in
-  // argv. An explicit `alma.session` label still wins - a later link rewrites it and
-  // removes the tombstone.
-  if (term.labels?.['alma.session.unlinked']) {
-    return { provider, title, projectPath };
-  }
-
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    if (
-      (arg === '--resume' || arg === '-r' || arg === '--session' || arg === '--conversation') &&
-      argv[i + 1] &&
-      !argv[i + 1].startsWith('-')
-    ) {
-      return { provider, id: argv[i + 1], title, projectPath };
-    }
-    for (const prefix of ['--resume=', '--session=', '--conversation=']) {
-      if (arg.startsWith(prefix)) {
-        const val = arg.slice(prefix.length).trim();
-        if (val) {
-          return { provider, id: val, title, projectPath };
-        }
-      }
-    }
-    if (arg === 'resume' && provider === 'codex') {
-      for (let j = i + 1; j < argv.length; j++) {
-        const next = argv[j];
-        if (next === '--cd' || next === '-C') {
-          j++;
-          continue;
-        }
-        if (!next.startsWith('-')) {
-          return { provider, id: next, title, projectPath };
-        }
-      }
-    }
-  }
-
   return { provider, title, projectPath };
 }
+
+const PROBE_POLL_INTERVAL_MS = 2500;
+const WATCH_DEBOUNCE_MS = 180;
 
 export class ArpSessionResolver implements vscode.Disposable {
   private readonly onDidChangeEmitter = new vscode.EventEmitter<void>();
   readonly onDidChange = this.onDidChangeEmitter.event;
 
+  private readonly tracker = new DynamicSessionTracker();
+  private readonly inputDetector = new TerminalInputCommandDetector();
+  private readonly watchers: fs.FSWatcher[] = [];
   private api: AgentResumePanelApi | undefined;
   private sub: vscode.Disposable | undefined;
+  private getTerminalsFn: (() => HcTerminal[]) | undefined;
+  private pollTimer: NodeJS.Timeout | undefined;
+  private watchDebounceTimer: NodeJS.Timeout | undefined;
+  private followUpTimers = new Set<NodeJS.Timeout>();
   private connecting = false;
   private disposed = false;
 
+  setTerminalSource(getTerminals: () => HcTerminal[]): void {
+    this.getTerminalsFn = getTerminals;
+    this.syncNow(false);
+  }
+
   async initialize(): Promise<void> {
+    this.startSessionDirWatchers();
     await this.ensureConnected();
+    this.syncNow(true);
   }
 
   async ensureConnected(): Promise<void> {
@@ -166,8 +128,10 @@ export class ArpSessionResolver implements vscode.Disposable {
           this.api = api;
           this.sub?.dispose();
           this.sub = api.onDidChangeSessions(() => {
+            this.syncNow(true);
             this.onDidChangeEmitter.fire();
           });
+          this.syncNow(true);
           this.onDidChangeEmitter.fire();
           return;
         }
@@ -187,10 +151,88 @@ export class ArpSessionResolver implements vscode.Disposable {
     return this.api;
   }
 
+  syncNow(emitIfChanged = true): void {
+    if (this.disposed) {
+      return;
+    }
+    const terminals = this.getTerminalsFn?.() ?? [];
+    const sessions = this.listSessions();
+    const changed = this.tracker.reconcile(terminals, sessions);
+    this.updatePolling();
+    if (changed && emitIfChanged) {
+      this.onDidChangeEmitter.fire();
+    }
+  }
+
+  handleTerminalInput(address: string, data: string): void {
+    if (this.disposed) {
+      return;
+    }
+    if (!this.inputDetector.feed(address, data)) {
+      return;
+    }
+    const changed = this.tracker.notifyNewSessionCommand(address);
+    this.updatePolling();
+    if (changed) {
+      this.onDidChangeEmitter.fire();
+    }
+    // Probe shortly after /new so omp/claude/agy session updates are reflected quickly.
+    for (const delay of [800, 2200]) {
+      const timer = setTimeout(() => {
+        this.followUpTimers.delete(timer);
+        this.syncNow(true);
+      }, delay);
+      this.followUpTimers.add(timer);
+    }
+  }
+
+  clearTerminalInput(address: string): void {
+    this.inputDetector.clear(address);
+  }
+
+  resolveBindingForTerminal(term: HcTerminal): ResolvedTerminalSession | undefined {
+    return this.tracker.getResolved(term.address);
+  }
+
+  resolveSessionRefForTerminal(
+    term: HcTerminal
+  ): { provider: string; id?: string; title: string; projectPath: string } | undefined {
+    const dynamic = this.tracker.getResolved(term.address);
+    if (dynamic) {
+      return {
+        provider: dynamic.provider,
+        id: dynamic.sessionId,
+        title: dynamic.session?.title || term.status?.title || term.title || term.name || term.address,
+        projectPath:
+          dynamic.session?.projectPath ||
+          term.foreground?.cwd ||
+          term.cwd ||
+          term.labels?.workspace ||
+          '',
+      };
+    }
+    return extractArpSessionRef(term);
+  }
+
   resolveForTerminal(term: HcTerminal): ArpSessionInfo | undefined {
     if (!this.api) {
       return undefined;
     }
+    const dynamic = this.tracker.getResolved(term.address);
+    if (dynamic) {
+      if (dynamic.session) {
+        return dynamic.session;
+      }
+      const exact = this.api.findSessionForTerminal({
+        provider: dynamic.provider,
+        sessionId: dynamic.sessionId,
+      });
+      if (exact && exact.id === dynamic.sessionId && exact.provider === dynamic.provider) {
+        return exact;
+      }
+      return undefined;
+    }
+
     const ref = extractArpSessionRef(term);
     if (!ref?.id) {
       return undefined;
@@ -207,10 +249,79 @@ export class ArpSessionResolver implements vscode.Disposable {
     return resolved;
   }
 
+  private startSessionDirWatchers(): void {
+    const home = os.homedir();
+    const dirs = [
+      path.join(home, '.omp', 'agent', 'terminal-sessions'),
+      path.join(home, '.claude', 'sessions'),
+    ];
+    for (const dir of dirs) {
+      try {
+        if (!fs.existsSync(dir)) {
+          continue;
+        }
+        const watcher = fs.watch(dir, () => {
+          this.scheduleWatchSync();
+        });
+        watcher.on('error', () => {
+          // Ignore transient watcher errors
+        });
+        this.watchers.push(watcher);
+      } catch {
+        // Ignore unavailable directories or platform watch limits
+      }
+    }
+  }
+
+  private scheduleWatchSync(): void {
+    if (this.disposed) {
+      return;
+    }
+    if (this.watchDebounceTimer) {
+      clearTimeout(this.watchDebounceTimer);
+    }
+    this.watchDebounceTimer = setTimeout(() => {
+      this.watchDebounceTimer = undefined;
+      this.syncNow(true);
+    }, WATCH_DEBOUNCE_MS);
+  }
+
+  private updatePolling(): void {
+    const shouldPoll = !this.disposed && this.tracker.needsPeriodicProbe();
+    if (shouldPoll && !this.pollTimer) {
+      this.pollTimer = setInterval(() => {
+        this.syncNow(true);
+      }, PROBE_POLL_INTERVAL_MS);
+    } else if (!shouldPoll && this.pollTimer) {
+      clearInterval(this.pollTimer);
+      this.pollTimer = undefined;
+    }
+  }
+
   dispose(): void {
     this.disposed = true;
     this.sub?.dispose();
     this.sub = undefined;
+    if (this.pollTimer) {
+      clearInterval(this.pollTimer);
+      this.pollTimer = undefined;
+    }
+    if (this.watchDebounceTimer) {
+      clearTimeout(this.watchDebounceTimer);
+      this.watchDebounceTimer = undefined;
+    }
+    for (const timer of this.followUpTimers) {
+      clearTimeout(timer);
+    }
+    this.followUpTimers.clear();
+    for (const w of this.watchers) {
+      try {
+        w.close();
+      } catch {
+        // ignore
+      }
+    }
+    this.watchers.length = 0;
     this.onDidChangeEmitter.dispose();
   }
 }
@@ -225,7 +336,8 @@ const ARP_COMMANDS: Record<ArpActionKind, string> = {
 
 export async function invokeArpActionForTerminal(
   term: HcTerminal | undefined,
-  action: ArpActionKind
+  action: ArpActionKind,
+  resolver?: ArpSessionResolver
 ): Promise<void> {
   if (!isArpInstalled()) {
     void vscode.window.showWarningMessage(
@@ -237,7 +349,9 @@ export async function invokeArpActionForTerminal(
     return;
   }
 
-  const extracted = extractArpSessionRef(term);
+  const extracted = resolver
+    ? resolver.resolveSessionRefForTerminal(term)
+    : extractArpSessionRef(term);
   if (!extracted?.id) {
     void vscode.window.showInformationMessage(
       `Terminal ${term.address} has no linked Agent Resume session. Use "Link Terminal to Agent Resume Session..." to pick one.`

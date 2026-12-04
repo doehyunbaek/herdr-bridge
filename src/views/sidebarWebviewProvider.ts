@@ -520,7 +520,7 @@ export class SidebarWebviewProvider implements vscode.WebviewViewProvider, vscod
       isAgent: prog.isAgent,
       isLive: term.state === 'live',
       unassigned: !term.labels?.['herdr.space'],
-      hasArpLink: Boolean(extractArpSessionRef(term)?.id),
+      hasArpLink: Boolean(syncedSession || extractArpSessionRef(term)?.id),
       arpSynced: Boolean(syncedSession),
     };
   }
@@ -566,7 +566,7 @@ export class SidebarWebviewProvider implements vscode.WebviewViewProvider, vscod
       isAgent: prog.isAgent,
       isLive: term.state === 'live',
       unassigned: !term.labels?.['herdr.space'],
-      hasArpLink: Boolean(extractArpSessionRef(term)?.id),
+      hasArpLink: Boolean(syncedSession || extractArpSessionRef(term)?.id),
       arpSynced: Boolean(syncedSession),
     };
   }

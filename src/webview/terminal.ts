@@ -179,6 +179,7 @@ resizeObserver.observe(container);
 window.addEventListener('message', (event) => {
   const msg = event.data as
     | { type: 'ready'; address?: string; title: string; cols: number; rows: number }
+    | { type: 'title'; title: string }
     | { type: 'data'; data: string }
     | { type: 'resize'; cols: number; rows: number }
     | { type: 'focus' }
@@ -186,6 +187,9 @@ window.addEventListener('message', (event) => {
     | { type: 'error'; message: string };
 
   switch (msg.type) {
+    case 'title':
+      titleEl.textContent = msg.title;
+      break;
     case 'focus':
       fitAndNotify();
       term.focus();

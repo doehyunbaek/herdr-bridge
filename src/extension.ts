@@ -14,7 +14,7 @@ import { HerdrHub } from './hub/herdrHub';
 import { SessionTransitionWatcher, type NotificationLevel } from './hub/sessionMonitor';
 import { SettingsPanelController } from './settings/settingsPanel';
 import { TerminalManager } from './terminal/manager';
-import type { TerminalMode } from './terminal/types';
+import { formatTerminalDisplayName, type TerminalMode } from './terminal/types';
 import { SessionsTreeProvider } from './views/sessionsTreeProvider';
 import { SidebarWebviewProvider } from './views/sidebarWebviewProvider';
 import { HerdrStatusBar } from './views/statusBar';
@@ -78,11 +78,19 @@ function resolveTerminalFromArg(hub: HerdrHub, arg: unknown): HcTerminal | undef
 export async function activate(context: vscode.ExtensionContext): Promise<HerdrBridgeApi> {
   const hub = new HerdrHub(getConfiguredSocketPath());
   const arpResolver = new ArpSessionResolver();
+  arpResolver.setTerminalSource(() => hub.getTerminals());
   const arpLabelTarget = {
     getTerminal: (address: string) => hub.client.getTerminal(address).catch(() => undefined),
     refresh: () => hub.refresh(),
   };
-  const terminalManager = new TerminalManager(context.extensionUri, hub, context.workspaceState);
+  const terminalManager = new TerminalManager(
+    context.extensionUri,
+    hub,
+    context.workspaceState,
+    (t) => formatTerminalDisplayName(t, arpResolver.resolveForTerminal(t)?.title),
+    (address, data) => arpResolver.handleTerminalInput(address, data),
+    (address) => arpResolver.clearTerminalInput(address)
+  );
   let hubInitPromise: Promise<void> | undefined;
   const statusProvider = new StatusTreeProvider(hub, terminalManager);
   const sessionsProvider = new SessionsTreeProvider(hub, (t) => arpResolver.resolveForTerminal(t));
@@ -121,6 +129,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<HerdrB
   );
 
   const updateMonitoring = (): void => {
+    arpResolver.syncNow(false);
     const badge = sessionsProvider.getBadge();
     if (getSidebarViewMode() === 'tree') {
       sessionsTreeView.badge = badge;
@@ -130,6 +139,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<HerdrB
       sessionsTreeView.badge = undefined;
     }
     watcher.process(hub.getTerminals());
+    terminalManager.refreshDisplayNames();
     sidebarProvider.scheduleRefresh();
   };
 
@@ -155,6 +165,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<HerdrB
     arpResolver.onDidChange(() => {
       sessionsProvider.refresh();
       terminalsProvider.refresh();
+      terminalManager.refreshDisplayNames();
       sidebarProvider.scheduleRefresh();
     }),
     vscode.extensions.onDidChange(() => {
@@ -209,7 +220,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<HerdrB
     }
     const picked = await vscode.window.showQuickPick(
       terms.map((t) => ({
-        label: t.name?.trim() || t.title?.trim() || t.address,
+        label: formatTerminalDisplayName(t, arpResolver.resolveForTerminal(t)?.title),
         description: `${t.address} · ${t.status?.state ?? t.state}`,
         detail: t.cwd,
         terminalId: t.address,
@@ -550,13 +561,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<HerdrB
     }),
 
     vscode.commands.registerCommand('herdrBridge.previewInArp', (arg) =>
-      invokeArpActionForTerminal(resolveTerminalFromArg(hub, arg), 'preview')
+      invokeArpActionForTerminal(resolveTerminalFromArg(hub, arg), 'preview', arpResolver)
     ),
     vscode.commands.registerCommand('herdrBridge.openNoteInArp', (arg) =>
-      invokeArpActionForTerminal(resolveTerminalFromArg(hub, arg), 'note')
+      invokeArpActionForTerminal(resolveTerminalFromArg(hub, arg), 'note', arpResolver)
     ),
     vscode.commands.registerCommand('herdrBridge.setGtdInArp', (arg) =>
-      invokeArpActionForTerminal(resolveTerminalFromArg(hub, arg), 'gtd')
+      invokeArpActionForTerminal(resolveTerminalFromArg(hub, arg), 'gtd', arpResolver)
     ),
     vscode.commands.registerCommand('herdrBridge.linkToArpSession', (arg) =>
       linkTerminalToArpSession(arpLabelTarget, resolveTerminalFromArg(hub, arg), arpResolver)

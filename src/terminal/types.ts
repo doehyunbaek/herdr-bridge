@@ -9,6 +9,7 @@ export interface HerdrTerminalHandle extends vscode.Disposable {
   readonly mode: TerminalMode;
   reveal(preserveFocus?: boolean): void;
   sendText(text: string, bracketed?: boolean): void;
+  updateDisplayName?(displayName: string): void;
   onDidDispose(listener: () => void): vscode.Disposable;
 }
 
