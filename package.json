@@ -2,7 +2,7 @@
   "name": "herdr-core-bridge",
   "displayName": "Herdr Core Bridge",
   "description": "Manage live AI coding agent terminals (Claude Code, Codex, Antigravity, OMP, Pi, OpenCode, Cursor, Grok) in VS Code via herdr-core (hc) — Spaces, session status monitor, dynamic session title sync, Native & xterm.js PTY attach, remote SSH machines, and @path#L references.",
-  "version": "0.6.3",
+  "version": "0.6.4",
   "publisher": "lucacicii",
   "icon": "resources/icon.png",
   "license": "MIT",

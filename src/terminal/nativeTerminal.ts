@@ -91,6 +91,10 @@ export class NativeTerminalHandle implements HerdrTerminalHandle {
     this.stream?.focus(focused);
   }
 
+  isFocused(): boolean {
+    return !this.disposed && vscode.window.activeTerminal === this.terminal;
+  }
+
   private async attach(dims?: vscode.TerminalDimensions): Promise<void> {
     if (this.disposed) {
       return;

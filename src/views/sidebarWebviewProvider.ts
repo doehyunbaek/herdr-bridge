@@ -9,6 +9,7 @@ import {
   classifySessionBucket,
   detectAgentProgram,
   formatRelativeTime,
+  getEffectiveAgentState,
   type SessionBucket,
   type SessionSummary,
 } from '../hub/sessionMonitor';
@@ -491,7 +492,8 @@ export class SidebarWebviewProvider implements vscode.WebviewViewProvider, vscod
   ): SidebarTerminalDto {
     const syncedSession = this.deps.resolveArpSession(term);
     const prog = detectAgentProgram(term);
-    const status = term.status?.state || term.state;
+    const effectiveState = getEffectiveAgentState(term);
+    const status = term.status ? effectiveState : term.state;
     const effectiveCwd = term.foreground?.cwd || term.cwd;
     const folder = effectiveCwd ? path.basename(effectiveCwd) : '';
     const spaceBase = spaceFolder ? path.basename(spaceFolder) : '';
@@ -503,7 +505,7 @@ export class SidebarWebviewProvider implements vscode.WebviewViewProvider, vscod
       syncedSession
         ? `Session: [${syncedSession.provider}] ${syncedSession.title} (${syncedSession.id})`
         : '',
-      `State: ${term.state} (${term.status?.state ?? 'idle'})`,
+      `State: ${term.state} (${effectiveState})`,
       term.foreground?.name ? `Process: ${term.foreground.name}` : '',
       effectiveCwd ? `CWD: ${effectiveCwd}` : '',
       term.status?.msg ? `Message: ${term.status.msg}` : '',
@@ -548,7 +550,7 @@ export class SidebarWebviewProvider implements vscode.WebviewViewProvider, vscod
     const tooltipLines = [
       `${prog.label} (${term.address})`,
       syncedSession ? `Session Title: ${syncedSession.title}` : '',
-      `Status: ${term.status?.state ?? 'idle'}${term.status?.kind ? ` (${term.status.kind})` : ''}`,
+      `Status: ${getEffectiveAgentState(term)}${term.status?.kind ? ` (${term.status.kind})` : ''}`,
       term.status?.msg ? `Message: ${term.status.msg}` : '',
       spaceName ? `Space: ${spaceName}` : '',
       effectiveCwd ? `CWD: ${effectiveCwd}` : '',
@@ -775,7 +777,7 @@ export class SidebarWebviewProvider implements vscode.WebviewViewProvider, vscod
 }
 
 function classifyStatusKind(term: HcTerminal): SidebarStatusKind {
-  const state = term.status?.state;
+  const state = getEffectiveAgentState(term);
   if (state === 'blocked' || state === 'error') {
     return 'needsYou';
   }

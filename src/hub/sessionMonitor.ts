@@ -1,6 +1,9 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { AgentState, HcTerminal } from '../hc/types';
+import { getEffectiveAgentState } from './sessionState';
+
+export { getEffectiveAgentState, getSeenTurnToWrite, HERDR_SEEN_LABEL, parseSeenTurn } from './sessionState';
 
 export type SessionBucket = 'needsYou' | 'working' | 'done' | 'idle';
 
@@ -102,7 +105,7 @@ export function classifySessionBucket(term: HcTerminal): SessionBucket | null {
   if (!prog.isAgent) {
     return null;
   }
-  const state = term.status?.state ?? 'idle';
+  const state = getEffectiveAgentState(term);
   if (state === 'blocked' || state === 'error') {
     return 'needsYou';
   }
@@ -173,7 +176,7 @@ export class SessionTransitionWatcher {
       if (!detectAgentProgram(term).isAgent) {
         continue;
       }
-      const nextState: AgentState = term.status?.state ?? 'idle';
+      const nextState: AgentState = getEffectiveAgentState(term);
       nextStates.set(term.address, nextState);
 
       if (!this.primed) {

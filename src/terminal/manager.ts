@@ -38,6 +38,7 @@ export class TerminalManager implements vscode.Disposable {
         if (handle) {
           this.activeTerminalId = handle.terminalId;
           handle.setFocused(true);
+          void this.hub.markTerminalSeen(handle.terminalId);
           this.persistNativeTerminals();
         }
       })
@@ -81,6 +82,14 @@ export class TerminalManager implements vscode.Disposable {
     }
   }
 
+  markFocusedTerminalSeen(): void {
+    for (const [terminalId, handle] of this.handles) {
+      if (handle.isFocused?.()) {
+        void this.hub.markTerminalSeen(terminalId);
+      }
+    }
+  }
+
   private persistNativeTerminals(): void {
     if (!this.workspaceState || this.isDisposing) {
       return;
@@ -110,6 +119,9 @@ export class TerminalManager implements vscode.Disposable {
       if (existing.mode === targetMode) {
         this.activeTerminalId = terminalId;
         existing.reveal(options?.preserveFocus);
+        if (!options?.preserveFocus) {
+          void this.hub.markTerminalSeen(terminalId);
+        }
         this.persistNativeTerminals();
         return existing;
       }
@@ -138,10 +150,14 @@ export class TerminalManager implements vscode.Disposable {
         },
         (id) => {
           this.activeTerminalId = id;
+          void this.hub.markTerminalSeen(id);
         },
         undefined,
         initialDisplayName,
-        this.onUserInput
+        (id, data) => {
+          void this.hub.markTerminalSeen(id);
+          this.onUserInput?.(id, data);
+        }
       );
     } else {
       handle = new NativeTerminalHandle(
@@ -150,7 +166,10 @@ export class TerminalManager implements vscode.Disposable {
         historyLines,
         this.nativeRegistry,
         initialDisplayName,
-        this.onUserInput
+        (id, data) => {
+          void this.hub.markTerminalSeen(id);
+          this.onUserInput?.(id, data);
+        }
       );
     }
 
@@ -170,6 +189,9 @@ export class TerminalManager implements vscode.Disposable {
     });
 
     handle.reveal(options?.preserveFocus);
+    if (!options?.preserveFocus) {
+      void this.hub.markTerminalSeen(terminalId);
+    }
     return handle;
   }
 
@@ -200,15 +222,20 @@ export class TerminalManager implements vscode.Disposable {
       },
       (id) => {
         this.activeTerminalId = id;
+        void this.hub.markTerminalSeen(id);
       },
       panel,
       this.displayNameFor(termInfo),
-      this.onUserInput
+      (id, data) => {
+        void this.hub.markTerminalSeen(id);
+        this.onUserInput?.(id, data);
+      }
     );
 
     this.handles.set(terminalId, handle);
     if (panel.active) {
       this.activeTerminalId = terminalId;
+      void this.hub.markTerminalSeen(terminalId);
     }
 
     handle.onDidDispose(() => {

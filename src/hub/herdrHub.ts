@@ -11,13 +11,19 @@ import type {
   HcTerminal,
   HerdrSpace,
 } from '../hc/types';
-import { summarizeSessions, type SessionSummary } from './sessionMonitor';
+import {
+  getEffectiveAgentState,
+  getSeenTurnToWrite,
+  HERDR_SEEN_LABEL,
+  summarizeSessions,
+  type SessionSummary,
+} from './sessionMonitor';
 
 export type ConnectionState = 'connecting' | 'connected' | 'disconnected';
 
 function sortTerminalsByPriority(terms: HcTerminal[]): HcTerminal[] {
   const rank = (t: HcTerminal): number => {
-    const s = t.status?.state;
+    const s = getEffectiveAgentState(t);
     if (s === 'blocked' || s === 'error') return 0;
     if (s === 'working') return 1;
     if (s === 'done') return 2;
@@ -43,6 +49,7 @@ export class HerdrHub implements vscode.Disposable {
   private eventStream: HcEventStream | undefined;
   private reconnectTimer: NodeJS.Timeout | undefined;
   private refreshDebounceTimer: NodeJS.Timeout | undefined;
+  private readonly markingSeen = new Map<string, number>();
   private disposed = false;
 
   constructor(socketPath: string) {
@@ -261,6 +268,55 @@ export class HerdrHub implements vscode.Disposable {
       labels.workspace = spaceFolder;
     }
     await this.client.labelTerminal(terminalId, labels);
+  }
+
+  /**
+   * Marks a `done` terminal as seen by writing `herdr.seen=<turn>` to herdr-core,
+   * matching Herdr.app's cross-client read receipt protocol so `done` transitions to `idle`
+   * across both VS Code and Herdr.app.
+   */
+  async markTerminalSeen(terminalId: string): Promise<void> {
+    if (this.disposed || this.connectionState !== 'connected') {
+      return;
+    }
+    const term = this.getTerminalById(terminalId);
+    if (!term) {
+      return;
+    }
+    const targetTurn = getSeenTurnToWrite(term);
+    if (targetTurn === undefined) {
+      return;
+    }
+    const inFlight = this.markingSeen.get(terminalId);
+    if (inFlight !== undefined && inFlight >= targetTurn) {
+      return;
+    }
+
+    this.markingSeen.set(terminalId, targetTurn);
+    const prevSeen = term.labels?.[HERDR_SEEN_LABEL];
+    term.labels = { ...(term.labels ?? {}), [HERDR_SEEN_LABEL]: String(targetTurn) };
+    this._onDidChange.fire();
+
+    try {
+      await this.client.labelTerminal(terminalId, { [HERDR_SEEN_LABEL]: String(targetTurn) });
+    } catch {
+      // Roll back optimistic local state if the daemon rejected the write.
+      const current = this.getTerminalById(terminalId);
+      if (current && current.labels?.[HERDR_SEEN_LABEL] === String(targetTurn)) {
+        if (prevSeen === undefined) {
+          const nextLabels = { ...current.labels };
+          delete nextLabels[HERDR_SEEN_LABEL];
+          current.labels = nextLabels;
+        } else {
+          current.labels = { ...current.labels, [HERDR_SEEN_LABEL]: prevSeen };
+        }
+        this._onDidChange.fire();
+      }
+    } finally {
+      if (this.markingSeen.get(terminalId) === targetTurn) {
+        this.markingSeen.delete(terminalId);
+      }
+    }
   }
 
   private scheduleRefresh(delayMs = 150): void {

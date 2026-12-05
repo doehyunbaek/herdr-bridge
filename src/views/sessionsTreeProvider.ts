@@ -7,6 +7,7 @@ import {
   classifySessionBucket,
   detectAgentProgram,
   formatRelativeTime,
+  getEffectiveAgentState,
   type SessionBucket,
 } from '../hub/sessionMonitor';
 
@@ -40,7 +41,7 @@ const BUCKET_META: Record<
 };
 
 function iconForSession(term: HcTerminal): vscode.ThemeIcon {
-  const state = term.status?.state;
+  const state = getEffectiveAgentState(term);
   switch (state) {
     case 'blocked':
       return new vscode.ThemeIcon('bell-dot', new vscode.ThemeColor('charts.orange'));
@@ -105,7 +106,7 @@ export class SessionTreeItem extends vscode.TreeItem {
     this.tooltip = [
       `${prog.label} (${terminal.address})`,
       syncedSession ? `Session Title: ${syncedSession.title}` : '',
-      `Status: ${terminal.status?.state ?? 'idle'}${terminal.status?.kind ? ` (${terminal.status.kind})` : ''}`,
+      `Status: ${getEffectiveAgentState(terminal)}${terminal.status?.kind ? ` (${terminal.status.kind})` : ''}`,
       terminal.status?.msg ? `Message: ${terminal.status.msg}` : '',
       spaceName ? `Space: ${spaceName}` : '',
       effectiveCwd ? `CWD: ${effectiveCwd}` : '',

@@ -259,6 +259,10 @@ export class WebviewTerminalHandle implements HerdrTerminalHandle {
     this.panel.reveal(vscode.ViewColumn.Beside, preserveFocus);
   }
 
+  isFocused(): boolean {
+    return !this.disposed && this.panel.active;
+  }
+
   updateDisplayName(displayName: string): void {
     if (this.disposed || displayName === this.currentDisplayName) {
       return;

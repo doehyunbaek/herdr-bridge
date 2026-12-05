@@ -8,9 +8,9 @@ import * as esbuild from 'esbuild';
 
 const rootDir = path.join(import.meta.dirname, '..');
 
-async function loadDynamicTrackerModule() {
+async function loadModule(relPath) {
   const result = await esbuild.build({
-    entryPoints: [path.join(rootDir, 'src', 'hub', 'dynamicSessionTracker.ts')],
+    entryPoints: [path.join(rootDir, relPath)],
     bundle: true,
     write: false,
     platform: 'node',
@@ -20,6 +20,10 @@ async function loadDynamicTrackerModule() {
   const code = result.outputFiles[0].text;
   const dataUrl = `data:text/javascript;base64,${Buffer.from(code, 'utf8').toString('base64')}`;
   return import(dataUrl);
+}
+
+async function loadDynamicTrackerModule() {
+  return loadModule(path.join('src', 'hub', 'dynamicSessionTracker.ts'));
 }
 
 function makeTerm(overrides = {}) {
@@ -324,11 +328,62 @@ function testTwoTerminalsSameDirNoCrossTalk(mod) {
   assert.equal(tracker.getResolved('tB')?.sessionId, 'pi-b');
 }
 
+function testSessionSeenState(stateMod) {
+  const { getEffectiveAgentState, getSeenTurnToWrite, parseSeenTurn } = stateMod;
+
+  // Raw 'done' without herdr.seen stays 'done' and requests writing turn
+  const unseenDone = makeTerm({ status: { state: 'done' }, turn: 2, labels: {} });
+  assert.equal(getEffectiveAgentState(unseenDone), 'done');
+  assert.equal(getSeenTurnToWrite(unseenDone), 2);
+
+  // Raw 'done' with herdr.seen >= turn transitions to 'idle'
+  const seenDone = makeTerm({ status: { state: 'done' }, turn: 2, labels: { 'herdr.seen': '2' } });
+  assert.equal(parseSeenTurn(seenDone), 2);
+  assert.equal(getEffectiveAgentState(seenDone), 'idle');
+  assert.equal(getSeenTurnToWrite(seenDone), undefined);
+
+  // Raw 'done' after a newer turn (turn 3 > seen 2) becomes 'done' again
+  const nextTurnDone = makeTerm({ status: { state: 'done' }, turn: 3, labels: { 'herdr.seen': '2' } });
+  assert.equal(getEffectiveAgentState(nextTurnDone), 'done');
+  assert.equal(getSeenTurnToWrite(nextTurnDone), 3);
+
+  // Raw 'idle' with turn === 0 (never worked yet) is 'idle'
+  const startupIdle = makeTerm({ status: { state: 'idle' }, turn: 0, labels: {} });
+  assert.equal(getEffectiveAgentState(startupIdle), 'idle');
+  assert.equal(getSeenTurnToWrite(startupIdle), undefined);
+
+  // Raw 'idle' with turn > herdr.seen (agent finished while unseen, e.g. omp/pi/agy) renders as 'done'
+  const unseenIdleTurn = makeTerm({ status: { state: 'idle' }, turn: 2, labels: { 'herdr.seen': '1' } });
+  assert.equal(getEffectiveAgentState(unseenIdleTurn), 'done');
+  assert.equal(getSeenTurnToWrite(unseenIdleTurn), 2);
+
+  // Once marked herdr.seen=2, it becomes 'idle'
+  const seenIdleTurn = makeTerm({ status: { state: 'idle' }, turn: 2, labels: { 'herdr.seen': '2' } });
+  assert.equal(getEffectiveAgentState(seenIdleTurn), 'idle');
+  assert.equal(getSeenTurnToWrite(seenIdleTurn), undefined);
+
+  // Working / blocked / error are never downgraded by herdr.seen
+  const working = makeTerm({ status: { state: 'working' }, turn: 2, labels: { 'herdr.seen': '2' } });
+  assert.equal(getEffectiveAgentState(working), 'working');
+  assert.equal(getSeenTurnToWrite(working), undefined);
+
+  const blocked = makeTerm({ status: { state: 'blocked' }, turn: 2, labels: { 'herdr.seen': '2' } });
+  assert.equal(getEffectiveAgentState(blocked), 'blocked');
+  assert.equal(getSeenTurnToWrite(blocked), undefined);
+
+  // Finished terminals are always 'idle' and never written
+  const finished = makeTerm({ state: 'finished', status: { state: 'done' }, turn: 2, labels: {} });
+  assert.equal(getEffectiveAgentState(finished), 'idle');
+  assert.equal(getSeenTurnToWrite(finished), undefined);
+}
+
 const mod = await loadDynamicTrackerModule();
+const stateMod = await loadModule(path.join('src', 'hub', 'sessionState.ts'));
 testInputDetector(mod);
 testOmpLiveTtyAndNew(mod);
 testClaudePidSession(mod);
 testAgyOpenFileDetection(mod);
 testCodexBaselineAndDynamicNew(mod);
 testTwoTerminalsSameDirNoCrossTalk(mod);
+testSessionSeenState(stateMod);
 console.log('All dynamic session tracker tests passed.');

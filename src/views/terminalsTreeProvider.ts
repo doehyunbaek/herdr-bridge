@@ -3,10 +3,11 @@ import * as vscode from 'vscode';
 import type { ArpSessionInfo } from '../commands/arpBridge';
 import type { HcTerminal, HerdrSpace } from '../hc/types';
 import type { HerdrHub } from '../hub/herdrHub';
+import { getEffectiveAgentState } from '../hub/sessionMonitor';
 import { formatTerminalDisplayName } from '../terminal/types';
 
 function iconForTerminal(term: HcTerminal): vscode.ThemeIcon {
-  const state = term.status?.state;
+  const state = getEffectiveAgentState(term);
   switch (state) {
     case 'blocked':
       return new vscode.ThemeIcon('bell-dot', new vscode.ThemeColor('charts.orange'));
@@ -85,7 +86,8 @@ export class TerminalTreeItem extends vscode.TreeItem {
       : 'herdrTerminalUnassigned';
     this.iconPath = iconForTerminal(terminal);
 
-    const status = terminal.status?.state || terminal.state;
+    const effectiveState = getEffectiveAgentState(terminal);
+    const status = terminal.status ? effectiveState : terminal.state;
     const effectiveCwd = terminal.foreground?.cwd || terminal.cwd;
     const folder = effectiveCwd ? path.basename(effectiveCwd) : '';
     const spaceBase = spaceFolder ? path.basename(spaceFolder) : '';
@@ -95,7 +97,7 @@ export class TerminalTreeItem extends vscode.TreeItem {
     const lines = [
       `Address: ${terminal.address}`,
       syncedSession ? `Session: [${syncedSession.provider}] ${syncedSession.title} (${syncedSession.id})` : '',
-      `State: ${terminal.state} (${terminal.status?.state ?? 'idle'})`,
+      `State: ${terminal.state} (${effectiveState})`,
       terminal.foreground?.name ? `Process: ${terminal.foreground.name}` : '',
       effectiveCwd ? `CWD: ${effectiveCwd}` : '',
       terminal.status?.msg ? `Message: ${terminal.status.msg}` : '',

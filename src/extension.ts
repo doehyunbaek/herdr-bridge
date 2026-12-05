@@ -11,7 +11,11 @@ import { sendSelectionToActiveTerminal } from './commands/editorRefs';
 import { findHcBinary } from './hc/detector';
 import type { HcTerminal, HerdrSpace } from './hc/types';
 import { HerdrHub } from './hub/herdrHub';
-import { SessionTransitionWatcher, type NotificationLevel } from './hub/sessionMonitor';
+import {
+  getEffectiveAgentState,
+  SessionTransitionWatcher,
+  type NotificationLevel,
+} from './hub/sessionMonitor';
 import { SettingsPanelController } from './settings/settingsPanel';
 import { TerminalManager } from './terminal/manager';
 import { formatTerminalDisplayName, type TerminalMode } from './terminal/types';
@@ -129,6 +133,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<HerdrB
   );
 
   const updateMonitoring = (): void => {
+    terminalManager.markFocusedTerminalSeen();
     arpResolver.syncNow(false);
     const badge = sessionsProvider.getBadge();
     if (getSidebarViewMode() === 'tree') {
@@ -221,7 +226,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<HerdrB
     const picked = await vscode.window.showQuickPick(
       terms.map((t) => ({
         label: formatTerminalDisplayName(t, arpResolver.resolveForTerminal(t)?.title),
-        description: `${t.address} · ${t.status?.state ?? t.state}`,
+        description: `${t.address} · ${t.status ? getEffectiveAgentState(t) : t.state}`,
         detail: t.cwd,
         terminalId: t.address,
       })),
