@@ -15,8 +15,8 @@ import { applySettingsPatch, loadSettingsSnapshot } from './settingsIO';
 import type { SettingsSectionId } from './settingsSchema';
 
 const WEBVIEW_ASSET_VERSION = '2';
-const DOC_URL = 'https://github.com/lucacicii/herdr-bridge#readme';
-const ISSUES_URL = 'https://github.com/lucacicii/herdr-bridge/issues';
+const DOC_URL = 'https://github.com/doehyunbaek/herdr-bridge#readme';
+const ISSUES_URL = 'https://github.com/doehyunbaek/herdr-bridge/issues';
 
 export interface SettingsPanelDeps {
   context: vscode.ExtensionContext;
@@ -227,7 +227,7 @@ export class SettingsPanelController implements vscode.Disposable {
       case 'openVsCodeSettings':
         await vscode.commands.executeCommand(
           'workbench.action.openSettings',
-          '@ext:lucacicii.herdr-core-bridge'
+          `@ext:${this.deps.context.extension.id}`
         );
         return;
 

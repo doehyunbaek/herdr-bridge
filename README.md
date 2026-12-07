@@ -2,10 +2,10 @@
 
 **Persistent AI Coding Agent Terminal Manager & Live Session Monitor for VS Code** (`herdr-core` / `hc`)
 
-[![Open VSX Version](https://img.shields.io/open-vsx/v/lucacicii/herdr-core-bridge?label=Open%20VSX&color=3b82f6)](https://open-vsx.org/extension/lucacicii/herdr-core-bridge)
-[![Open VSX Downloads](https://img.shields.io/open-vsx/dt/lucacicii/herdr-core-bridge?label=Downloads&color=10b981)](https://open-vsx.org/extension/lucacicii/herdr-core-bridge)
-[![VS Code Marketplace](https://img.shields.io/visual-studio-marketplace/v/lucacicii.herdr-core-bridge?label=VS%20Code%20Marketplace&color=007acc)](https://marketplace.visualstudio.com/items?itemName=lucacicii.herdr-core-bridge)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/lucacicii/herdr-bridge/blob/main/LICENSE)
+[![VS Code Marketplace](https://img.shields.io/visual-studio-marketplace/v/doehyunbaek.herdr?label=VS%20Code%20Marketplace&color=007acc)](https://marketplace.visualstudio.com/items?itemName=doehyunbaek.herdr)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/doehyunbaek/herdr-bridge/blob/main/LICENSE)
+
+This extension is a fork of [lucacicii/herdr-bridge](https://github.com/lucacicii/herdr-bridge).
 
 [English](#english) | [中文](#中文)
 

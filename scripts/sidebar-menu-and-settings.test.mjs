@@ -780,8 +780,8 @@ function rowHoverButtonLabels(row) {
       herdrApp: { installed: true },
     },
     docLinks: {
-      documentation: 'https://github.com/lucacicii/herdr-bridge#readme',
-      reportIssue: 'https://github.com/lucacicii/herdr-bridge/issues',
+      documentation: 'https://github.com/doehyunbaek/herdr-bridge#readme',
+      reportIssue: 'https://github.com/doehyunbaek/herdr-bridge/issues',
     },
   });
 
