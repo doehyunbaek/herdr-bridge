@@ -107,34 +107,47 @@ export class TerminalManager implements vscode.Disposable {
     } satisfies PersistedNativeTerminals);
   }
 
+  private revealExisting(
+    terminalId: string,
+    modeOverride?: TerminalMode,
+    preserveFocus = false
+  ): HerdrTerminalHandle | undefined {
+    const existing = this.handles.get(terminalId);
+    if (!existing || (modeOverride && existing.mode !== modeOverride)) {
+      return undefined;
+    }
+    this.activeTerminalId = terminalId;
+    existing.reveal(preserveFocus);
+    if (!preserveFocus) {
+      void this.hub.markTerminalSeen(terminalId);
+    }
+    this.persistNativeTerminals();
+    return existing;
+  }
+
   async openTerminal(
     terminalId: string,
     modeOverride?: TerminalMode,
     options?: { preserveFocus?: boolean }
   ): Promise<HerdrTerminalHandle> {
-    const targetMode = modeOverride ?? this.getPreferredMode();
-    const existing = this.handles.get(terminalId);
-
+    const existing = this.revealExisting(terminalId, modeOverride, options?.preserveFocus);
     if (existing) {
-      if (existing.mode === targetMode) {
-        this.activeTerminalId = terminalId;
-        existing.reveal(options?.preserveFocus);
-        if (!options?.preserveFocus) {
-          void this.hub.markTerminalSeen(terminalId);
-        }
-        this.persistNativeTerminals();
-        return existing;
-      }
-      // Close existing handle when explicitly switching between Mode A and Mode B.
-      existing.dispose();
-      this.handles.delete(terminalId);
+      return existing;
     }
 
     let termInfo = this.hub.getTerminalById(terminalId);
     if (!termInfo) {
       termInfo = await this.hub.client.getTerminal(terminalId);
+      // Another click may have opened the terminal while the lookup was pending.
+      const opened = this.revealExisting(terminalId, modeOverride, options?.preserveFocus);
+      if (opened) {
+        return opened;
+      }
     }
 
+    // Only an explicit mode switch replaces a terminal that is already open.
+    this.handles.get(terminalId)?.dispose();
+    const targetMode = modeOverride ?? this.getPreferredMode();
     const historyLines = this.getHistoryLines();
     const initialDisplayName = this.displayNameFor(termInfo);
     let handle: HerdrTerminalHandle;

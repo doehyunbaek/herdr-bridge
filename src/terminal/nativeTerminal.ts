@@ -2,6 +2,7 @@ import { TextDecoder } from 'node:util';
 import * as vscode from 'vscode';
 import type { HcAttachStream, HcClient } from '../hc/client';
 import type { HcTerminal } from '../hc/types';
+import { detectAgentProgram } from '../hub/sessionMonitor';
 import { findFileLinksInLine, openResolvedFile } from './linkResolver';
 import { formatTerminalDisplayName, type HerdrTerminalHandle } from './types';
 
@@ -66,6 +67,7 @@ export class NativeTerminalHandle implements HerdrTerminalHandle {
       name: this.currentName,
       pty,
       iconPath: new vscode.ThemeIcon('terminal'),
+      location: detectAgentProgram(termInfo).isAgent ? vscode.TerminalLocation.Editor : undefined,
       isTransient: true,
     });
     registry.set(this.terminal, this);

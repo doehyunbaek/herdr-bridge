@@ -168,6 +168,7 @@ export interface HcRunParams {
   name?: string;
   keep?: boolean;
   labels?: Record<string, string>;
+  env?: Record<string, string>;
   size?: { cols: number; rows: number };
 }
 

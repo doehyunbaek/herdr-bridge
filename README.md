@@ -54,6 +54,8 @@ When both extensions are installed, they automatically connect via an in-editor 
 
 ### Configuration
 
+In a VS Code Remote window, new Bridge terminals on the extension host inherit the VS Code `code` CLI path and IPC hook when available. This does not change terminals that are already running or terminals launched on another `hc` machine.
+
 - `herdrBridge.sidebarViewMode`: Sidebar presentation (`"webview"`, `"tree"`, or `"both"`).
 - `herdrBridge.terminalMode`: Default terminal mode (`"native"` or `"webview"`).
 - `herdrBridge.socketPath`: Custom `hc` Unix socket path (defaults to `HC_SOCKET` or `~/.local/state/herdr-core/default/default.sock`).

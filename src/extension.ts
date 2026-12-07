@@ -17,6 +17,7 @@ import {
   type NotificationLevel,
 } from './hub/sessionMonitor';
 import { SettingsPanelController } from './settings/settingsPanel';
+import { findCliAttachTerminal } from './terminal/cliAttach';
 import { TerminalManager } from './terminal/manager';
 import { formatTerminalDisplayName, type TerminalMode } from './terminal/types';
 import { SessionsTreeProvider } from './views/sessionsTreeProvider';
@@ -241,6 +242,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<HerdrB
       return;
     }
     try {
+      if (!mode) {
+        const existing = await findCliAttachTerminal(vscode.window.terminals, terminalId);
+        if (existing && vscode.window.terminals.includes(existing)) {
+          existing.show(false);
+          void hub.markTerminalSeen(terminalId);
+          return;
+        }
+      }
       await terminalManager.openTerminal(terminalId, mode);
     } catch (err) {
       void vscode.window.showErrorMessage(

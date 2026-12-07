@@ -196,6 +196,24 @@ export class HcClient {
   async runTerminal(params: HcRunParams): Promise<HcTerminal> {
     const sanitizedName = sanitizeHcTerminalName(params.name);
     const payload: HcRunParams = { ...params };
+    // VS Code sets this per extension host. The hc daemon spawns the shell
+    // separately, so it only receives these values through terminal.run.
+    // A named hc machine cannot use this host's Unix socket or CLI path.
+    const hook = process.env.VSCODE_IPC_HOOK_CLI;
+    const hostPath = process.env.PATH ?? '';
+    const cliDir = !params.on && hook && hostPath.split(path.delimiter).find(
+      (dir) => path.isAbsolute(dir) && path.basename(dir) === 'remote-cli'
+    );
+    if (cliDir && hook) {
+      const terminalPath = params.env?.PATH ?? hostPath;
+      payload.env = {
+        VSCODE_IPC_HOOK_CLI: hook,
+        ...params.env,
+        PATH: terminalPath.split(path.delimiter).includes(cliDir)
+          ? terminalPath
+          : [cliDir, terminalPath].filter(Boolean).join(path.delimiter),
+      };
+    }
     if (sanitizedName) {
       payload.name = sanitizedName;
     } else {
