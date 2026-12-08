@@ -34,26 +34,21 @@ function withLocalBinPath(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessE
 
 export function findHcBinary(): string | undefined {
   const pathEnv = process.env.PATH ?? '';
-  for (const dir of pathEnv.split(path.delimiter)) {
-    if (!dir) {
-      continue;
-    }
-    const candidate = path.join(dir, 'hc');
-    if (isExecutableFile(candidate)) {
-      return candidate;
-    }
-  }
-
   const home = os.homedir();
-  const fallbacks = [
-    path.join(home, '.local', 'bin', 'hc'),
-    path.join(home, 'bin', 'hc'),
-    '/opt/homebrew/bin/hc',
-    '/usr/local/bin/hc',
+  const dirs = [
+    ...pathEnv.split(path.delimiter).filter(Boolean),
+    path.join(home, '.local', 'bin'),
+    path.join(home, 'bin'),
+    '/opt/homebrew/bin',
+    '/usr/local/bin',
   ];
-  for (const candidate of fallbacks) {
-    if (isExecutableFile(candidate)) {
-      return candidate;
+  const names = process.platform === 'win32' ? ['hc.exe', 'herdr-core.exe'] : ['hc', 'herdr-core'];
+  for (const dir of dirs) {
+    for (const name of names) {
+      const candidate = path.resolve(dir, name);
+      if (isExecutableFile(candidate)) {
+        return candidate;
+      }
     }
   }
   return undefined;

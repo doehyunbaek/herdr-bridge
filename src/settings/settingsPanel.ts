@@ -114,7 +114,7 @@ export class SettingsPanelController implements vscode.Disposable {
 
     const panel = vscode.window.createWebviewPanel(
       SettingsPanelController.viewType,
-      'Herdr Bridge Settings',
+      'Herdr Settings',
       column,
       {
         enableScripts: true,
@@ -132,7 +132,7 @@ export class SettingsPanelController implements vscode.Disposable {
       return;
     }
 
-    panel.title = 'Herdr Bridge Settings';
+    panel.title = 'Herdr Settings';
     panel.webview.options = {
       enableScripts: true,
       localResourceRoots: [vscode.Uri.joinPath(this.deps.context.extensionUri, 'media')],

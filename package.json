@@ -1,6 +1,6 @@
 {
   "name": "herdr",
-  "displayName": "Herdr Core Bridge (doehyunbaek)",
+  "displayName": "Herdr",
   "description": "Manage live AI coding agent terminals (Claude Code, Codex, Antigravity, OMP, Pi, OpenCode, Cursor, Grok) in VS Code via herdr-core (hc) — Spaces, session status monitor, dynamic session title sync, Native & xterm.js PTY attach, remote SSH machines, and @path#L references.",
   "version": "0.6.4",
   "publisher": "doehyunbaek",
@@ -66,7 +66,7 @@
     "build": "node esbuild.mjs",
     "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.webview.json --noEmit",
-    "test": "node scripts/sidebar-menu-and-settings.test.mjs && node scripts/machines.test.mjs && node scripts/dynamic-session.test.mjs && node --test scripts/terminal-env.test.mjs scripts/terminal-focus.test.mjs",
+    "test": "node scripts/sidebar-menu-and-settings.test.mjs && node scripts/machines.test.mjs && node scripts/dynamic-session.test.mjs && node --test scripts/terminal-env.test.mjs scripts/terminal-focus.test.mjs scripts/terminal-profile.test.mjs",
     "smoke:hc": "node scripts/smoke-hc.mjs",
     "package": "pnpm run build && node scripts/package-vsix.mjs",
     "install:local": "pnpm run typecheck && pnpm run package && node scripts/install-local.mjs",
@@ -79,11 +79,20 @@
     "verify:publish": "node scripts/verify-publish.mjs"
   },
   "contributes": {
+    "terminal": {
+      "profiles": [
+        {
+          "id": "herdrBridge.herdrTerminal",
+          "title": "herdr",
+          "icon": "terminal"
+        }
+      ]
+    },
     "viewsContainers": {
       "activitybar": [
         {
           "id": "herdr-bridge",
-          "title": "Herdr Bridge",
+          "title": "Herdr",
           "icon": "resources/activity-icon.svg"
         }
       ]
@@ -92,7 +101,7 @@
       "herdr-bridge": [
         {
           "id": "herdrBridge.panel",
-          "name": "Herdr Bridge",
+          "name": "Herdr",
           "type": "webview",
           "icon": "resources/activity-icon.svg",
           "when": "config.herdrBridge.sidebarViewMode != 'tree'"
@@ -115,7 +124,7 @@
       ]
     },
     "configuration": {
-      "title": "Herdr Bridge",
+      "title": "Herdr",
       "properties": {
         "herdrBridge.sidebarViewMode": {
           "type": "string",
@@ -135,7 +144,7 @@
         "herdrBridge.socketPath": {
           "type": "string",
           "default": "",
-          "description": "Custom path to herdr-core (hc) Unix socket. Leave empty to use HC_SOCKET or ~/.local/state/herdr-core/default/default.sock."
+          "description": "Custom path to the herdr-core (hc) Unix socket. Leave empty to use HC_SOCKET or discover the platform default."
         },
         "herdrBridge.terminalMode": {
           "type": "string",
@@ -149,6 +158,21 @@
           ],
           "default": "native",
           "description": "Default terminal host mode when opening a Herdr terminal."
+        },
+        "herdrBridge.profileCloseBehavior": {
+          "type": "string",
+          "enum": ["endSession", "keepRunning"],
+          "enumDescriptions": [
+            "End the Herdr session when its terminal tab closes.",
+            "Detach and leave the Herdr session running."
+          ],
+          "default": "endSession",
+          "description": "What happens when a terminal created with the herdr profile closes. Applies to newly opened herdr profile terminals only."
+        },
+        "herdrBridge.profileKeepAgentSessions": {
+          "type": "boolean",
+          "default": true,
+          "description": "Keep detected agent sessions running when a herdr profile terminal closes, even when its close behavior is End Session. Applies to newly opened herdr profile terminals only."
         },
         "herdrBridge.autoStartDaemon": {
           "type": "boolean",
@@ -272,32 +296,36 @@
     "commands": [
       {
         "command": "herdrBridge.refresh",
-        "title": "Herdr Bridge: Refresh",
+        "title": "Herdr: Refresh",
         "icon": "$(refresh)"
       },
       {
         "command": "herdrBridge.startDaemon",
-        "title": "Herdr Bridge: Start herdr-core Daemon",
+        "title": "Herdr: Start herdr-core Daemon",
         "icon": "$(play)"
       },
       {
         "command": "herdrBridge.installCore",
-        "title": "Herdr Bridge: Install herdr-core (hc)",
+        "title": "Herdr: Install herdr-core (hc)",
         "icon": "$(cloud-download)"
       },
       {
+        "command": "herdrBridge.openProfileInEditor",
+        "title": "Herdr: New Terminal in Editor"
+      },
+      {
         "command": "herdrBridge.switchMode",
-        "title": "Herdr Bridge: Switch Terminal Mode (Native / XTerm Webview)",
+        "title": "Herdr: Switch Terminal Mode (Native / XTerm Webview)",
         "icon": "$(arrow-swap)"
       },
       {
         "command": "herdrBridge.newTerminal",
-        "title": "Herdr Bridge: New Terminal",
+        "title": "Herdr: New Terminal",
         "icon": "$(add)"
       },
       {
         "command": "herdrBridge.openTerminal",
-        "title": "Herdr Bridge: Open Terminal"
+        "title": "Herdr: Open Terminal"
       },
       {
         "command": "herdrBridge.openTerminalNative",
@@ -321,7 +349,7 @@
       },
       {
         "command": "herdrBridge.newSpace",
-        "title": "Herdr Bridge: New Space",
+        "title": "Herdr: New Space",
         "icon": "$(new-folder)"
       },
       {
@@ -371,26 +399,26 @@
       },
       {
         "command": "herdrBridge.sendSelectionToTerminal",
-        "title": "Herdr Bridge: Send Reference (@path#L) to Active Terminal"
+        "title": "Herdr: Send Reference (@path#L) to Active Terminal"
       },
       {
         "command": "herdrBridge.openSettings",
-        "title": "Herdr Bridge: Open Settings",
+        "title": "Herdr: Open Settings",
         "icon": "$(settings-gear)"
       },
       {
         "command": "herdrBridge.addMachine",
-        "title": "Herdr Bridge: Add Machine",
+        "title": "Herdr: Add Machine",
         "icon": "$(server)"
       },
       {
         "command": "herdrBridge.manageMachines",
-        "title": "Herdr Bridge: Manage Machines",
+        "title": "Herdr: Manage Machines",
         "icon": "$(server-environment)"
       },
       {
         "command": "herdrBridge.newTerminalOnMachine",
-        "title": "Herdr Bridge: New Terminal on Machine",
+        "title": "Herdr: New Terminal on Machine",
         "icon": "$(terminal)"
       },
       {

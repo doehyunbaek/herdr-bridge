@@ -60,7 +60,7 @@ export class HerdrStatusBar implements vscode.Disposable {
     if (env && !env.hcCli.installed) {
       this.item.text = '$(cloud-download) Herdr: hc not installed';
       this.item.backgroundColor = new vscode.ThemeColor('statusBarItem.warningBackground');
-      this.item.tooltip = 'herdr-core (hc) CLI not found. Open Herdr Bridge sidebar to install.';
+      this.item.tooltip = 'herdr-core (hc) CLI not found. Open the Herdr sidebar to install.';
     } else {
       this.item.text = `$(debug-disconnect) Herdr: Offline [${modeLabel}]`;
       this.item.backgroundColor = undefined;

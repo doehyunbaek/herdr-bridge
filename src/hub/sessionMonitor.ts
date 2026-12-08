@@ -21,7 +21,7 @@ export interface AgentProgramInfo {
   iconKey?: string;
 }
 
-const KNOWN_AGENT_APPS = new Set([
+export const KNOWN_AGENT_APPS = new Set([
   'claude',
   'claude-code',
   'codex',

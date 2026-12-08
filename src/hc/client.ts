@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events';
+import { statSync } from 'node:fs';
 import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -70,7 +71,34 @@ export function defaultSocketPath(): string {
   if (envSock) {
     return envSock;
   }
-  return path.join(os.homedir(), '.local', 'state', 'herdr-core', 'default', 'default.sock');
+  const legacy = path.join(os.homedir(), '.local', 'state', 'herdr-core', 'default', 'default.sock');
+  if (process.platform !== 'linux') {
+    return legacy;
+  }
+
+  const xdgRuntime = process.env.XDG_RUNTIME_DIR?.trim();
+  if (xdgRuntime) {
+    return path.join(xdgRuntime, 'herdr-core', 'default.sock');
+  }
+
+  // SSH extension hosts may not have XDG_RUNTIME_DIR, but hc also uses the
+  // systemd user runtime directory when it is available.
+  const runtime = `/run/user/${process.getuid?.()}`;
+  const socket = path.join(runtime, 'herdr-core', 'default.sock');
+  const stat = (p: string) => {
+    try {
+      return statSync(p);
+    } catch {
+      return undefined;
+    }
+  };
+  if (stat(socket)?.isSocket()) {
+    return socket;
+  }
+  if (stat(legacy)?.isSocket()) {
+    return legacy;
+  }
+  return stat(runtime)?.isDirectory() ? socket : legacy;
 }
 
 function sanitizeHcTerminalName(raw?: string): string | undefined {

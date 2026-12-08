@@ -9,6 +9,7 @@ import {
 } from './commands/arpBridge';
 import { sendSelectionToActiveTerminal } from './commands/editorRefs';
 import { findHcBinary } from './hc/detector';
+import { createCoreInstallPrompt, openCoreInstallerTerminal } from './hc/installPrompt';
 import type { HcTerminal, HerdrSpace } from './hc/types';
 import { HerdrHub } from './hub/herdrHub';
 import {
@@ -19,6 +20,7 @@ import {
 import { SettingsPanelController } from './settings/settingsPanel';
 import { findCliAttachTerminal } from './terminal/cliAttach';
 import { TerminalManager } from './terminal/manager';
+import { offerHerdrAsDefaultProfile, openHerdrTerminalInEditor, registerHerdrTerminalProfile } from './terminal/profile';
 import { formatTerminalDisplayName, type TerminalMode } from './terminal/types';
 import { SessionsTreeProvider } from './views/sessionsTreeProvider';
 import { SidebarWebviewProvider } from './views/sidebarWebviewProvider';
@@ -82,6 +84,24 @@ function resolveTerminalFromArg(hub: HerdrHub, arg: unknown): HcTerminal | undef
 
 export async function activate(context: vscode.ExtensionContext): Promise<HerdrBridgeApi> {
   const hub = new HerdrHub(getConfiguredSocketPath());
+  const offerCoreInstall = createCoreInstallPrompt();
+  const promptToInstallCore = () => offerCoreInstall().catch((err) => {
+    void vscode.window.showErrorMessage(
+      `Could not launch the herdr-core installer: ${err instanceof Error ? err.message : String(err)}`
+    );
+  });
+  let defaultProfileChecked = false;
+  const checkDefaultProfile = (): void => {
+    if (defaultProfileChecked) {
+      return;
+    }
+    defaultProfileChecked = true;
+    void offerHerdrAsDefaultProfile(context.globalState).catch((err) => {
+      void vscode.window.showErrorMessage(
+        `Herdr terminal profile setup failed: ${err instanceof Error ? err.message : String(err)}`
+      );
+    });
+  };
   const arpResolver = new ArpSessionResolver();
   arpResolver.setTerminalSource(() => hub.getTerminals());
   const arpLabelTarget = {
@@ -150,6 +170,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<HerdrB
   };
 
   context.subscriptions.push(
+    registerHerdrTerminalProfile(promptToInstallCore),
     hub,
     arpResolver,
     terminalManager,
@@ -165,6 +186,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<HerdrB
     }),
     hub.onDidChange(updateMonitoring),
     hub.onDidChange(() => {
+      if (hub.getEnvStatus()?.hcCli.installed) {
+        checkDefaultProfile();
+      }
       settingsPanel.postConnectionStatus();
       settingsPanel.postMachinesState();
     }),
@@ -264,13 +288,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<HerdrB
     vscode.commands.registerCommand('herdrBridge.startDaemon', async () => {
       const hcPath = findHcBinary();
       if (!hcPath) {
-        const action = await vscode.window.showWarningMessage(
-          'herdr-core (hc) CLI was not found on this machine.',
-          'Install herdr-core'
-        );
-        if (action === 'Install herdr-core') {
-          await vscode.commands.executeCommand('herdrBridge.installCore');
-        }
+        await promptToInstallCore();
         return;
       }
       try {
@@ -290,13 +308,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<HerdrB
     }),
 
     vscode.commands.registerCommand('herdrBridge.installCore', async () => {
-      const term = vscode.window.createTerminal({ name: 'Install herdr-core' });
-      term.show();
-      if (process.platform === 'win32') {
-        term.sendText('irm https://releases.herdr.dev/core/install.ps1 | iex; hc server start');
-      } else {
-        term.sendText('curl -fsSL https://releases.herdr.dev/core/install.sh | sh && hc server start');
-      }
+      openCoreInstallerTerminal();
       void vscode.window
         .showInformationMessage(
           'Installing herdr-core in terminal. Click Refresh once complete.',
@@ -308,6 +320,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<HerdrB
           }
         });
     }),
+
+    vscode.commands.registerCommand('herdrBridge.openProfileInEditor', () =>
+      openHerdrTerminalInEditor(promptToInstallCore)
+    ),
 
     vscode.commands.registerCommand('herdrBridge.switchMode', async () => {
       const current = terminalManager.getPreferredMode();
@@ -656,6 +672,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<HerdrB
     )
   );
 
+  if (findHcBinary()) {
+    checkDefaultProfile();
+  } else {
+    void promptToInstallCore();
+  }
   void syncArpContext();
   void arpResolver.initialize();
   hubInitPromise = hub.initialize(getAutoStartConfig());

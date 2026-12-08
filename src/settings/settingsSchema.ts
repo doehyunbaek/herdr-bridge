@@ -67,7 +67,7 @@ export function getSettingSections(): SettingSection[] {
     {
       id: 'terminal',
       title: 'Terminal',
-      description: 'Default terminal host mode and scrollback history.',
+      description: 'Default terminal host mode, Herdr profile close behavior, and scrollback history.',
       fields: [
         {
           key: 'terminalMode',
@@ -80,6 +80,25 @@ export function getSettingSections(): SettingSection[] {
             native: 'Mode A: VS Code Native Pseudoterminal',
             webview: 'Mode B: Embedded XTerm Webview',
           },
+        },
+        {
+          key: 'profileCloseBehavior',
+          label: 'Herdr Profile Close Behavior',
+          description: 'What happens when a newly opened Herdr profile terminal closes.',
+          type: 'enum',
+          default: 'endSession',
+          enum: ['endSession', 'keepRunning'],
+          enumLabels: {
+            endSession: 'End Session',
+            keepRunning: 'Keep Running',
+          },
+        },
+        {
+          key: 'profileKeepAgentSessions',
+          label: 'Keep Agent Sessions Running',
+          description: 'Detach from detected agent sessions instead of ending them when a Herdr profile tab closes.',
+          type: 'boolean',
+          default: true,
         },
         {
           key: 'historyLines',
@@ -102,10 +121,10 @@ export function getSettingSections(): SettingSection[] {
           key: 'socketPath',
           label: 'Custom Socket Path',
           description:
-            'Custom path to herdr-core (hc) Unix socket. Leave empty to use HC_SOCKET or the default socket path.',
+            'Custom path to herdr-core (hc) Unix socket. Leave empty to use HC_SOCKET or the platform default.',
           type: 'string',
           default: '',
-          placeholder: '~/.local/state/herdr-core/default/default.sock',
+          placeholder: 'Platform default',
         },
         {
           key: 'autoStartDaemon',
