@@ -134,7 +134,7 @@
             "both"
           ],
           "enumDescriptions": [
-            "Unified WebviewView panel (tabs for Spaces & Sessions + collapsible Connection bar)",
+            "Unified webview panel (Spaces & Terminals beside Sessions, with a collapsible Connection bar)",
             "Legacy VS Code TreeViews (Connection, Sessions, Spaces & Terminals)",
             "Show both the unified panel and legacy TreeViews"
           ],

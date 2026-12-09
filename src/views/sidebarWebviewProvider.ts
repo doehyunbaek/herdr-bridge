@@ -27,15 +27,13 @@ import {
 } from '../menu/terminalContextMenu';
 import { buildWebviewAgentIconMap } from './agentIcons';
 
-export type SidebarTabId = 'spaces' | 'sessions';
 export type SidebarStatusKind = 'needsYou' | 'working' | 'done' | 'idle';
 
-const ACTIVE_TAB_KEY = 'herdrBridge.sidebar.activeTab';
 const SPACE_EXPANSION_KEY = 'herdrBridge.sidebar.spaceExpansion';
 const MACHINE_EXPANSION_KEY = 'herdrBridge.sidebar.machineExpansion';
 const BUCKET_EXPANSION_KEY = 'herdrBridge.sidebar.bucketExpansion';
 const CONNECTION_EXPANDED_KEY = 'herdrBridge.sidebar.connectionExpanded';
-const WEBVIEW_ASSET_VERSION = '4';
+const WEBVIEW_ASSET_VERSION = '6';
 
 const BUCKET_ORDER: readonly SessionBucket[] = ['needsYou', 'working', 'done', 'idle'];
 
@@ -130,7 +128,6 @@ interface SidebarConnectionDto {
 
 interface WebviewIncomingMessage {
   type?: string;
-  tab?: string;
   spaceId?: string;
   machine?: string;
   bucket?: string;
@@ -143,7 +140,6 @@ export class SidebarWebviewProvider implements vscode.WebviewViewProvider, vscod
   public static readonly viewId = 'herdrBridge.panel';
 
   private view?: vscode.WebviewView;
-  private activeTab: SidebarTabId;
   private spaceExpansion: Record<string, boolean>;
   private machineExpansion: Record<string, boolean>;
   private bucketExpansion: Record<string, boolean>;
@@ -153,8 +149,6 @@ export class SidebarWebviewProvider implements vscode.WebviewViewProvider, vscod
   private descriptionText: string | undefined;
 
   constructor(private readonly deps: SidebarDeps) {
-    const savedTab = deps.context.workspaceState.get<string>(ACTIVE_TAB_KEY, 'spaces');
-    this.activeTab = savedTab === 'sessions' ? 'sessions' : 'spaces';
     this.spaceExpansion = {
       ...deps.context.workspaceState.get<Record<string, boolean>>(SPACE_EXPANSION_KEY, {}),
     };
@@ -260,13 +254,6 @@ export class SidebarWebviewProvider implements vscode.WebviewViewProvider, vscod
         await this.postState();
         return;
 
-      case 'setTab':
-        if (message.tab === 'spaces' || message.tab === 'sessions') {
-          this.activeTab = message.tab;
-          await this.deps.context.workspaceState.update(ACTIVE_TAB_KEY, message.tab);
-        }
-        return;
-
       case 'toggleSpace': {
         if (typeof message.spaceId !== 'string' || !message.spaceId) {
           return;
@@ -333,22 +320,19 @@ export class SidebarWebviewProvider implements vscode.WebviewViewProvider, vscod
   }
 
   private async handleCollapseAll(): Promise<void> {
-    if (this.activeTab === 'spaces') {
-      for (const sp of this.deps.hub.getSpaces()) {
-        this.spaceExpansion[sp.id] = false;
-      }
-      this.spaceExpansion.__unassigned__ = false;
-      for (const m of this.deps.hub.getMachines(false)) {
-        this.machineExpansion[m.name] = false;
-      }
-      await this.deps.context.workspaceState.update(SPACE_EXPANSION_KEY, this.spaceExpansion);
-      await this.deps.context.workspaceState.update(MACHINE_EXPANSION_KEY, this.machineExpansion);
-    } else {
-      for (const bucket of BUCKET_ORDER) {
-        this.bucketExpansion[bucket] = false;
-      }
-      await this.deps.context.workspaceState.update(BUCKET_EXPANSION_KEY, this.bucketExpansion);
+    for (const sp of this.deps.hub.getSpaces()) {
+      this.spaceExpansion[sp.id] = false;
     }
+    this.spaceExpansion.__unassigned__ = false;
+    for (const m of this.deps.hub.getMachines(false)) {
+      this.machineExpansion[m.name] = false;
+    }
+    for (const bucket of BUCKET_ORDER) {
+      this.bucketExpansion[bucket] = false;
+    }
+    await this.deps.context.workspaceState.update(SPACE_EXPANSION_KEY, this.spaceExpansion);
+    await this.deps.context.workspaceState.update(MACHINE_EXPANSION_KEY, this.machineExpansion);
+    await this.deps.context.workspaceState.update(BUCKET_EXPANSION_KEY, this.bucketExpansion);
     await this.postState();
   }
 
@@ -606,7 +590,7 @@ export class SidebarWebviewProvider implements vscode.WebviewViewProvider, vscod
     };
   }
 
-  private buildSpacesTab() {
+  private buildSpacesPane() {
     const allSpaces = this.deps.hub.getSpaces();
     const allUnassigned = this.deps.hub.getUnassignedTerminals();
     const remoteMachines = this.deps.hub.getMachines(false);
@@ -680,7 +664,7 @@ export class SidebarWebviewProvider implements vscode.WebviewViewProvider, vscod
     };
   }
 
-  private buildSessionsTab(): { summary: SessionSummary; buckets: SidebarBucketDto[] } {
+  private buildSessionsPane(): { summary: SessionSummary; buckets: SidebarBucketDto[] } {
     const grouped: Record<SessionBucket, HcTerminal[]> = {
       needsYou: [],
       working: [],
@@ -765,13 +749,12 @@ export class SidebarWebviewProvider implements vscode.WebviewViewProvider, vscod
 
     await this.view.webview.postMessage({
       type: 'state',
-      activeTab: this.activeTab,
       arpAvailable: isArpInstalled(),
       providerIcons: buildWebviewAgentIconMap(this.view.webview, this.deps.context.extensionUri),
       menuConfig: this.buildMenuConfig(),
       connection: this.buildConnectionDto(),
-      spacesTab: this.buildSpacesTab(),
-      sessionsTab: this.buildSessionsTab(),
+      spacesPane: this.buildSpacesPane(),
+      sessionsPane: this.buildSessionsPane(),
     });
   }
 }

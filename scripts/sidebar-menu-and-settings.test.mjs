@@ -50,7 +50,7 @@ function createFakeElement(tagName, id = '') {
     children: [],
     childNodes: [],
     dataset: {},
-    style: {},
+    style: { setProperty(name, value) { this[name] = value; } },
     attributes: {},
     textContent: '',
     _innerHTML: '',
@@ -106,6 +106,7 @@ function createFakeElement(tagName, id = '') {
         fn(ev);
       }
     },
+    setPointerCapture() {},
     getBoundingClientRect() {
       return { left: 20, top: 20, right: 200, bottom: 44, width: 180, height: 24 };
     },
@@ -135,7 +136,7 @@ function createFakeElement(tagName, id = '') {
   return el;
 }
 
-function createHarness(scriptSource, filename, elementDefs) {
+function createHarness(scriptSource, filename, elementDefs, { stacked = false, initialState = {} } = {}) {
   const elements = new Map();
   for (const [id, tag, hidden] of elementDefs) {
     const el = createFakeElement(tag, id);
@@ -148,7 +149,7 @@ function createHarness(scriptSource, filename, elementDefs) {
   const postedMessages = [];
   const docListeners = new Map();
   const winListeners = new Map();
-  let webState = {};
+  let webState = initialState;
 
   const document = {
     getElementById(id) {
@@ -180,6 +181,7 @@ function createHarness(scriptSource, filename, elementDefs) {
   const windowObj = {
     innerWidth: 320,
     innerHeight: 800,
+    matchMedia: () => ({ matches: stacked, addEventListener() {} }),
     addEventListener(type, fn) {
       if (!winListeners.has(type)) winListeners.set(type, []);
       winListeners.get(type).push(fn);
@@ -222,22 +224,26 @@ function createHarness(scriptSource, filename, elementDefs) {
     elements,
     document,
     postedMessages,
+    getState: () => webState,
     sendMessage(msg) {
       windowObj.dispatchMessage(msg);
     },
   };
 }
 
-function createSidebarHarness() {
+function createSidebarHarness(options) {
   return createHarness(sidebarSource, 'sidebarPanel.js', [
-    ['tab-bar', 'nav', false],
     ['toolbar-row', 'div', false],
-    ['tree-root', 'main', false],
+    ['pane-grid', 'main', false],
+    ['pane-divider', 'div', false],
+    ['tree-root', 'div', false],
+    ['sessions-root', 'div', false],
+    ['sessions-badge', 'span', true],
     ['connection-strip', 'footer', false],
     ['context-menu', 'div', true],
     ['context-submenu', 'div', true],
     ['hover-tooltip', 'div', true],
-  ]);
+  ], options);
 }
 
 function createSettingsHarness() {
@@ -326,7 +332,6 @@ function makeSidebarState({
 } = {}) {
   return {
     type: 'state',
-    activeTab: 'spaces',
     arpAvailable,
     providerIcons: {},
     menuConfig: {
@@ -350,7 +355,7 @@ function makeSidebarState({
       daemon: { running: true, socketPath: '/tmp/hc.sock', version: '0.5.0', pid: 1234 },
       herdrApp: { installed: true },
     },
-    spacesTab: {
+    spacesPane: {
       spaces,
       unassigned: {
         count: unassignedTerminals.length,
@@ -358,7 +363,7 @@ function makeSidebarState({
         terminals: unassignedTerminals,
       },
     },
-    sessionsTab: {
+    sessionsPane: {
       summary: { needsYou: 0, working: 0, total: 0 },
       buckets: [],
     },
@@ -414,6 +419,54 @@ function menuButtonLabels(menuEl) {
 
 function rowHoverButtonLabels(row) {
   return row.querySelectorAll('.row-action-btn').map((btn) => btn.getAttribute('aria-label'));
+}
+
+// The divider drags in either orientation, persists the split, and resets.
+for (const stacked of [false, true]) {
+  const h = createSidebarHarness({ stacked, initialState: { paneRatio: 40 } });
+  const divider = h.elements.get('pane-divider');
+  const grid = h.elements.get('pane-grid');
+  grid.getBoundingClientRect = () => ({ width: 507, height: 407 });
+  divider.getBoundingClientRect = () => stacked
+    ? { width: 507, height: 7 }
+    : { width: 7, height: 407 };
+  assert.equal(divider.getAttribute('aria-orientation'), stacked ? 'horizontal' : 'vertical');
+  assert.equal(grid.style['--spaces-size'], '40fr');
+  divider.dispatchEvent('pointerdown', { button: 0, pointerId: 1, clientX: 100, clientY: 100 });
+  divider.dispatchEvent('pointermove', { pointerId: 1, clientX: 200, clientY: 180 });
+  divider.dispatchEvent('pointerup', { pointerId: 1 });
+  assert.equal(grid.style['--spaces-size'], '60fr');
+  assert.equal(grid.style['--sessions-size'], '40fr');
+  assert.equal(h.getState().paneRatio, 60);
+  divider.dispatchEvent('keydown', { key: stacked ? 'ArrowUp' : 'ArrowLeft' });
+  assert.equal(h.getState().paneRatio, 55);
+  divider.dispatchEvent('dblclick');
+  assert.equal(divider.getAttribute('aria-valuenow'), '50');
+  assert.equal(h.getState().paneRatio, 50);
+}
+
+// Both panes render from the same state and can be used without switching tabs.
+{
+  const h = createSidebarHarness();
+  const state = makeSidebarState({ spaces: [makeSpace()] });
+  state.sessionsPane = {
+    summary: { needsYou: 1, working: 0, total: 1 },
+    buckets: [{
+      bucket: 'needsYou', label: 'Needs You', expanded: true, count: 1,
+      items: [makeTerminal({ address: 't2', label: 'Needs attention' })],
+    }],
+  };
+  h.sendMessage(state);
+  const spaces = h.elements.get('tree-root');
+  const sessions = h.elements.get('sessions-root');
+  const badge = h.elements.get('sessions-badge');
+  assert.ok(findRowByLabel(spaces, 'GitHub'));
+  assert.ok(findRowByLabel(sessions, 'Needs attention'));
+  assert.equal(badge.textContent, '1');
+  assert.ok(badge.classList.contains('attention'));
+  findRowByLabel(sessions, 'Needs You').dispatchEvent('click');
+  assert.equal(h.postedMessages.at(-1).type, 'toggleBucket');
+  assert.ok(findRowByLabel(spaces, 'GitHub'));
 }
 
 // 1. Default terminal menu folds ARP items into Show More and appends Customize Terminal Menu

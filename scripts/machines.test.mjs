@@ -433,7 +433,10 @@ function testSettingsMachinesUi() {
 function testSidebarMachinesUi() {
   const sidebarSource = fs.readFileSync(path.join(rootDir, 'media', 'sidebarPanel.js'), 'utf8');
   const ids = [
-    'tab-bar',
+    'sessions-badge',
+    'sessions-root',
+    'pane-grid',
+    'pane-divider',
     'toolbar-row',
     'tree-root',
     'connection-strip',
@@ -451,6 +454,7 @@ function testSidebarMachinesUi() {
     clearTimeout,
     Date,
     acquireVsCodeApi: () => ({
+      getState: () => undefined,
       postMessage(msg) {
         postedMessages.push(JSON.parse(JSON.stringify(msg)));
       },
@@ -458,6 +462,7 @@ function testSidebarMachinesUi() {
     window: {
       innerWidth: 320,
       innerHeight: 600,
+      matchMedia: () => ({ matches: true, addEventListener() {} }),
       addEventListener(type, fn) {
         if (!windowListeners.has(type)) windowListeners.set(type, []);
         windowListeners.get(type).push(fn);
@@ -478,7 +483,6 @@ function testSidebarMachinesUi() {
 
   sendMessage({
     type: 'state',
-    activeTab: 'spaces',
     arpAvailable: false,
     providerIcons: {},
     menuConfig: {
@@ -495,7 +499,7 @@ function testSidebarMachinesUi() {
       herdrApp: { installed: true },
       machines: [{ name: 'vps', state: 'connected' }],
     },
-    spacesTab: {
+    spacesPane: {
       spaces: [
         {
           id: 'sp1',
@@ -511,7 +515,7 @@ function testSidebarMachinesUi() {
       ],
       unassigned: { count: 0, expanded: false, terminals: [] },
     },
-    sessionsTab: {
+    sessionsPane: {
       summary: { total: 0, needsYou: 0, working: 0, done: 0, idle: 0 },
       buckets: [],
     },
@@ -543,7 +547,6 @@ function testSidebarMachinesUi() {
   // Remote machines appear in Spaces & Terminals even when local spaces/terminals are empty
   sendMessage({
     type: 'state',
-    activeTab: 'spaces',
     arpAvailable: false,
     providerIcons: {},
     menuConfig: {
@@ -563,7 +566,7 @@ function testSidebarMachinesUi() {
         { name: 'office-mac', state: 'needs_login' },
       ],
     },
-    spacesTab: {
+    spacesPane: {
       spaces: [],
       unassigned: { count: 0, expanded: true, terminals: [] },
       machines: [
@@ -604,7 +607,7 @@ function testSidebarMachinesUi() {
         },
       ],
     },
-    sessionsTab: {
+    sessionsPane: {
       summary: { total: 0, needsYou: 0, working: 0, done: 0, idle: 0 },
       buckets: [],
     },

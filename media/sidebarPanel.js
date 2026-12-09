@@ -1,9 +1,12 @@
 (function () {
   const vscode = acquireVsCodeApi();
 
-  const tabBarEl = document.getElementById('tab-bar');
   const toolbarEl = document.getElementById('toolbar-row');
+  const paneGridEl = document.getElementById('pane-grid');
+  const paneDividerEl = document.getElementById('pane-divider');
   const treeRootEl = document.getElementById('tree-root');
+  const sessionsRootEl = document.getElementById('sessions-root');
+  const sessionsBadgeEl = document.getElementById('sessions-badge');
   const connectionStripEl = document.getElementById('connection-strip');
   const contextMenuEl = document.getElementById('context-menu');
   const contextSubmenuEl = document.getElementById('context-submenu');
@@ -327,50 +330,87 @@
     return row;
   }
 
-  function renderTabs() {
-    tabBarEl.innerHTML = '';
-    const summary = appState.sessionsTab?.summary || { needsYou: 0, working: 0, total: 0 };
-    const sessionCount = summary.needsYou > 0 ? summary.needsYou : summary.working > 0 ? summary.working : summary.total;
+  function setupPaneDivider() {
+    // Keep this breakpoint in sync with sidebarPanel.css.
+    const stacked = window.matchMedia('(max-width: 440px)');
+    const min = 20;
+    const max = 80;
+    let ratio = 50;
+    let drag;
 
-    const tabs = [
-      { id: 'spaces', label: 'Spaces & Terminals', badge: 0, attention: false },
-      {
-        id: 'sessions',
-        label: 'Sessions',
-        badge: sessionCount,
-        attention: summary.needsYou > 0,
-      },
-    ];
-
-    for (const tab of tabs) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = `tab-btn${appState.activeTab === tab.id ? ' active' : ''}`;
-      btn.setAttribute('role', 'tab');
-      btn.setAttribute('aria-selected', appState.activeTab === tab.id ? 'true' : 'false');
-
-      const labelSpan = document.createElement('span');
-      labelSpan.textContent = tab.label;
-      btn.appendChild(labelSpan);
-
-      if (tab.badge > 0) {
-        const badgeEl = document.createElement('span');
-        badgeEl.className = `tab-badge${tab.attention ? ' attention' : ''}`;
-        badgeEl.textContent = String(tab.badge);
-        btn.appendChild(badgeEl);
-      }
-
-      btn.addEventListener('click', () => {
-        if (appState.activeTab === tab.id) {
-          return;
-        }
-        closeMenus();
-        appState.activeTab = tab.id;
-        vscode.postMessage({ type: 'setTab', tab: tab.id });
-        renderAll();
-      });
-      tabBarEl.appendChild(btn);
+    function setRatio(value) {
+      ratio = Math.min(max, Math.max(min, Math.round(value)));
+      paneGridEl.style.setProperty('--spaces-size', `${ratio}fr`);
+      paneGridEl.style.setProperty('--sessions-size', `${100 - ratio}fr`);
+      paneDividerEl.setAttribute('aria-valuenow', String(ratio));
     }
+
+    function saveRatio() {
+      vscode.setState({ ...vscode.getState(), paneRatio: ratio });
+    }
+
+    function updateOrientation() {
+      paneDividerEl.setAttribute('aria-orientation', stacked.matches ? 'horizontal' : 'vertical');
+    }
+
+    const savedRatio = vscode.getState()?.paneRatio;
+    if (Number.isFinite(savedRatio)) setRatio(savedRatio);
+    updateOrientation();
+    stacked.addEventListener('change', updateOrientation);
+
+    paneDividerEl.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0 || drag) return;
+      const axis = stacked.matches ? 'height' : 'width';
+      const size = paneGridEl.getBoundingClientRect()[axis] - paneDividerEl.getBoundingClientRect()[axis];
+      if (size <= 0) return;
+      const coordinate = stacked.matches ? 'clientY' : 'clientX';
+      drag = { id: event.pointerId, coordinate, start: event[coordinate], ratio, size };
+      paneDividerEl.setPointerCapture(event.pointerId);
+      paneDividerEl.classList.add('dragging');
+      hideTooltip();
+      closeMenus();
+      event.preventDefault();
+    });
+
+    paneDividerEl.addEventListener('pointermove', (event) => {
+      if (event.pointerId !== drag?.id) return;
+      setRatio(drag.ratio + 100 * (event[drag.coordinate] - drag.start) / drag.size);
+    });
+
+    function finishDrag(event) {
+      if (event.pointerId !== drag?.id) return;
+      drag = undefined;
+      paneDividerEl.classList.remove('dragging');
+      saveRatio();
+    }
+    paneDividerEl.addEventListener('pointerup', finishDrag);
+    paneDividerEl.addEventListener('pointercancel', finishDrag);
+    paneDividerEl.addEventListener('lostpointercapture', finishDrag);
+
+    paneDividerEl.addEventListener('keydown', (event) => {
+      const decrease = stacked.matches ? 'ArrowUp' : 'ArrowLeft';
+      const increase = stacked.matches ? 'ArrowDown' : 'ArrowRight';
+      if (event.key === decrease) setRatio(ratio - 5);
+      else if (event.key === increase) setRatio(ratio + 5);
+      else if (event.key === 'Home') setRatio(min);
+      else if (event.key === 'End') setRatio(max);
+      else return;
+      event.preventDefault();
+      saveRatio();
+    });
+
+    paneDividerEl.addEventListener('dblclick', () => {
+      setRatio(50);
+      saveRatio();
+    });
+  }
+
+  function renderSessionsBadge() {
+    const summary = appState.sessionsPane?.summary || { needsYou: 0, working: 0, total: 0 };
+    const count = summary.needsYou || summary.working || summary.total;
+    sessionsBadgeEl.textContent = count > 0 ? String(count) : '';
+    sessionsBadgeEl.classList.toggle('hidden', count <= 0);
+    sessionsBadgeEl.classList.toggle('attention', summary.needsYou > 0);
   }
 
   function renderToolbar() {
@@ -380,13 +420,11 @@
     const rightGroup = document.createElement('div');
     rightGroup.className = 'toolbar-group';
 
-    if (appState.activeTab === 'spaces') {
-      leftGroup.appendChild(
-        createIconBtn('newFolder', 'New Space', () => {
-          vscode.postMessage({ type: 'toolbarAction', action: 'newSpace' });
-        })
-      );
-    }
+    leftGroup.appendChild(
+      createIconBtn('newFolder', 'New Space', () => {
+        vscode.postMessage({ type: 'toolbarAction', action: 'newSpace' });
+      })
+    );
     leftGroup.appendChild(
       createIconBtn('plus', 'New Terminal', () => {
         vscode.postMessage({ type: 'toolbarAction', action: 'newTerminal' });
@@ -872,7 +910,7 @@
     treeRootEl.appendChild(banner);
   }
 
-  function renderEmptyState(title, hint) {
+  function renderEmptyState(root, title, hint) {
     const box = document.createElement('div');
     box.className = 'empty-state';
     const tEl = document.createElement('div');
@@ -884,7 +922,7 @@
       hEl.textContent = hint;
       box.appendChild(hEl);
     }
-    treeRootEl.appendChild(box);
+    root.appendChild(box);
   }
 
   function buildMachineMenuItems(machine) {
@@ -1093,9 +1131,9 @@
     }
   }
 
-  function renderSpacesTab() {
+  function renderSpacesPane() {
     renderOfflineBanner();
-    const data = appState.spacesTab;
+    const data = appState.spacesPane;
     const spaces = data.spaces || [];
     const unassigned = data.unassigned || { count: 0, expanded: true, terminals: [] };
     const machines = Array.isArray(data.machines) ? data.machines : [];
@@ -1104,11 +1142,13 @@
       const conn = appState.connection;
       if (conn?.state === 'connected') {
         renderEmptyState(
+          treeRootEl,
           'No Spaces or terminals yet',
           'Create a new Space or launch a terminal from the toolbar above.'
         );
       } else {
         renderEmptyState(
+          treeRootEl,
           'Waiting for herdr-core',
           'Start the daemon or check the Connection bar below.'
         );
@@ -1175,12 +1215,11 @@
     }
   }
 
-  function renderSessionsTab() {
-    renderOfflineBanner();
-    const data = appState.sessionsTab;
-    const buckets = data.buckets || [];
+  function renderSessionsPane() {
+    const buckets = appState.sessionsPane.buckets || [];
     if (buckets.length === 0) {
       renderEmptyState(
+        sessionsRootEl,
         'No active agent sessions',
         'Start an agent session (omp, pi, claude, codex, agy) in any Herdr terminal to monitor it here.'
       );
@@ -1225,27 +1264,21 @@
           expanded: !bucket.expanded,
         });
       });
-      treeRootEl.appendChild(row);
+      sessionsRootEl.appendChild(row);
 
       if (bucket.expanded) {
         for (const item of bucket.items || []) {
-          treeRootEl.appendChild(renderTerminalRow(item, 1));
+          sessionsRootEl.appendChild(renderTerminalRow(item, 1));
         }
       }
     }
   }
 
-  function renderTree() {
+  function renderLists() {
     treeRootEl.innerHTML = '';
-    if (!appState) {
-      renderEmptyState('Loading…');
-      return;
-    }
-    if (appState.activeTab === 'sessions') {
-      renderSessionsTab();
-    } else {
-      renderSpacesTab();
-    }
+    sessionsRootEl.innerHTML = '';
+    renderSpacesPane();
+    renderSessionsPane();
   }
 
   function renderConnectionStrip() {
@@ -1441,9 +1474,9 @@
     if (!appState) {
       return;
     }
-    renderTabs();
+    renderSessionsBadge();
     renderToolbar();
-    renderTree();
+    renderLists();
     renderConnectionStrip();
   }
 
@@ -1475,10 +1508,13 @@
     hideTooltip();
     closeMenus();
   });
-  treeRootEl.addEventListener('scroll', () => {
-    hideTooltip();
-    closeMenus();
-  });
+  for (const root of [treeRootEl, sessionsRootEl]) {
+    root.addEventListener('scroll', () => {
+      hideTooltip();
+      closeMenus();
+    });
+  }
 
+  setupPaneDivider();
   vscode.postMessage({ type: 'ready' });
 })();

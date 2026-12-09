@@ -12,10 +12,24 @@
   <body>
     <div class="sidebar-shell">
       <header class="sidebar-header">
-        <nav id="tab-bar" class="tab-bar" role="tablist" aria-label="Herdr Views"></nav>
-        <div id="toolbar-row" class="toolbar-row" role="toolbar"></div>
+        <div id="toolbar-row" class="toolbar-row" role="toolbar" aria-label="Herdr actions"></div>
       </header>
-      <main id="tree-root" class="tree-root" role="tree" tabindex="0"></main>
+      <main id="pane-grid" class="pane-grid">
+        <section class="list-pane" aria-labelledby="spaces-heading">
+          <h2 id="spaces-heading" class="pane-heading">Spaces &amp; Terminals</h2>
+          <div id="tree-root" class="tree-root" role="tree" aria-labelledby="spaces-heading" tabindex="0"></div>
+        </section>
+        <div id="pane-divider" class="pane-divider" role="separator" tabindex="0"
+          aria-labelledby="spaces-heading" aria-controls="tree-root" aria-orientation="vertical"
+          aria-valuemin="20" aria-valuemax="80" aria-valuenow="50"
+          title="Drag to resize. Double-click to reset."></div>
+        <section class="list-pane" aria-labelledby="sessions-heading">
+          <h2 id="sessions-heading" class="pane-heading">
+            Sessions <span id="sessions-badge" class="pane-badge hidden"></span>
+          </h2>
+          <div id="sessions-root" class="tree-root" role="tree" aria-labelledby="sessions-heading" tabindex="0"></div>
+        </section>
+      </main>
       <footer id="connection-strip" class="connection-strip"></footer>
     </div>
     <div id="context-menu" class="context-menu hidden" role="menu"></div>
