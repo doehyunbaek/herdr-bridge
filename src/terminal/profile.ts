@@ -34,13 +34,29 @@ is_agent = bool(status.get("state") or labels.get("alma.session"))
 is_agent = is_agent or any(program(name) in known for name in names)
 sys.exit(1 if is_agent or term.get("state") != "live" else 0)`;
 
+// The integrated terminal receives its window's CLI hook and PATH from VS Code.
+// hc's daemon starts the actual shell, so send those values explicitly over RPC.
+const runSessionScript = `import json, os, subprocess, sys
+params = {"cwd": sys.argv[2], "no_parent": True, "rm": True}
+hook = os.environ.get("VSCODE_IPC_HOOK_CLI")
+if hook:
+    params["env"] = {"VSCODE_IPC_HOOK_CLI": hook, "PATH": sys.argv[3]}
+request = {"jsonrpc": "2.0", "id": 1, "method": "terminal.run", "params": params}
+reply = subprocess.run([sys.argv[1], "connect"], input=json.dumps(request) + "\\n",
+                       text=True, stdout=subprocess.PIPE, check=True)
+response = json.loads(reply.stdout)
+if "error" in response:
+    error = response["error"]
+    sys.exit((error.get("data") or {}).get("message") or error["message"])
+terminal = response["result"]
+print(terminal.get("terminal", terminal)["address"])`;
+
 // Run in the integrated terminal so $PWD is VS Code's chosen starting directory.
 const launchScript = `set -euo pipefail
 
 export PATH="$PATH:$HOME/.local/bin"
 hc="$HERDR_BRIDGE_CLI"
-session=$("$hc" run --bg --json --no-parent --rm --cwd "$PWD")
-address=$(uv run --no-project python -c 'import json, sys; print(json.load(sys.stdin)["address"])' <<< "$session")
+address=$(uv run --no-project python -c "$4" "$hc" "$PWD" "$PATH")
 if [[ "$1" == keepRunning ]]; then
   exec "$hc" attach "$address"
 fi
@@ -48,7 +64,7 @@ fi
 cleanup() {
   trap '' HUP INT TERM
   if [[ "$2" == true ]] && ! "$hc" get "$address" --json </dev/null 2>/dev/null | \\
-      uv run --no-project python -c "$3" "\${@:4}" >/dev/null 2>&1; then
+      uv run --no-project python -c "$3" "\${@:5}" >/dev/null 2>&1; then
     return
   fi
   # --rm may have already removed the session if its shell exited normally.
@@ -78,7 +94,7 @@ function getHerdrTerminalOptions(): vscode.TerminalOptions | undefined {
     env: { HERDR_BRIDGE_CLI: hc },
     shellArgs: [
       '-c', launchScript, herdrProfileShellName, behavior, String(keepAgents),
-      shouldEndSessionScript, ...KNOWN_AGENT_APPS,
+      shouldEndSessionScript, runSessionScript, ...KNOWN_AGENT_APPS,
     ],
     isTransient: behavior !== 'keepRunning',
   };

@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 import { build } from 'esbuild';
 
@@ -90,6 +94,52 @@ test('new Herdr terminals end the session by default and can opt into detaching'
   const detach = setup({ closeBehavior: 'keepRunning' }).profile();
   assert.deepEqual(detach.shellArgs.slice(3, 5), ['keepRunning', 'true']);
   assert.equal(detach.isTransient, false);
+});
+
+test('the profile forwards the integrated terminal’s CLI hook and PATH into hc', (t) => {
+  if (process.platform === 'win32' || spawnSync('uv', ['--version']).error) {
+    t.skip('the profile launcher requires Bash and uv');
+    return;
+  }
+  const dir = mkdtempSync(path.join(tmpdir(), 'herdr-profile-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const hc = path.join(dir, 'mock-hc');
+  const helper = path.join(dir, 'mock-hc.cjs');
+  const requestFile = path.join(dir, 'request.json');
+  writeFileSync(hc, '#!/bin/bash\nexec "$TEST_NODE" "$TEST_HC_SCRIPT" "$@"\n', { mode: 0o700 });
+  writeFileSync(helper, `
+    const assert = require('node:assert/strict');
+    const fs = require('node:fs');
+    const args = process.argv.slice(2);
+    if (args[0] === 'connect') {
+      assert.deepEqual(args, ['connect']);
+      fs.writeFileSync(process.env.TEST_REQUEST, fs.readFileSync(0));
+      console.log(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { address: 't1' } }));
+    } else {
+      assert.deepEqual(args, ['attach', 't1']);
+    }
+  `);
+  const options = setup({ closeBehavior: 'keepRunning' }).profile();
+  const terminalPath = `/vscode/server/bin/remote-cli:${process.env.PATH}`;
+  const hook = '/tmp/vscode-ipc-current-window.sock';
+  for (const cliHook of [hook, undefined]) {
+    const env = {
+      ...process.env, PATH: terminalPath, HERDR_BRIDGE_CLI: hc,
+      TEST_NODE: process.execPath, TEST_HC_SCRIPT: helper, TEST_REQUEST: requestFile,
+    };
+    if (cliHook) env.VSCODE_IPC_HOOK_CLI = cliHook;
+    else delete env.VSCODE_IPC_HOOK_CLI;
+    const result = spawnSync(options.shellPath, options.shellArgs, { cwd: dir, env, encoding: 'utf8', timeout: 15_000 });
+    assert.equal(result.status, 0, result.stderr);
+    const request = JSON.parse(readFileSync(requestFile, 'utf8'));
+    assert.equal(request.method, 'terminal.run');
+    assert.equal(request.params.cwd, realpathSync(dir));
+    assert.equal(request.params.no_parent, true);
+    assert.equal(request.params.rm, true);
+    assert.deepEqual(request.params.env, cliHook ? {
+      VSCODE_IPC_HOOK_CLI: hook, PATH: `${terminalPath}:${process.env.HOME}/.local/bin`,
+    } : undefined);
+  }
 });
 
 test('contributed profile leaves placement to VS Code; the direct command opens in the editor', async () => {
